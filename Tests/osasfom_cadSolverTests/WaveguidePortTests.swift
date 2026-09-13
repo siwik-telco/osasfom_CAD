@@ -186,9 +186,9 @@ final class WaveguidePortTests: XCTestCase {
     ///
     /// What is deliberately *not* asserted is a near-zero |S11| for this
     /// "matched" guide. It is not matched: `absorbingBoundary` is tuned for
-    /// free space and reflects a substantial share of a guided mode, which the
-    /// ratio below quantifies. That is a boundary-condition limitation, and
-    /// the port reports the resulting standing wave correctly.
+    /// free space and reflects part of a guided mode. That is a
+    /// boundary-condition limitation, and the port reports the resulting
+    /// standing wave correctly.
     @MainActor
     func testLaunchedModeIsPassiveAndPropagatesAway() async throws {
         let runner = SimulationRunner()
@@ -226,8 +226,15 @@ final class WaveguidePortTests: XCTestCase {
 
         let absorbed = try await stepsToDecay(farEnd: .pml)
         let shorted = try await stepsToDecay(farEnd: .electric)
+        // A short sends the forward half of the pulse to the far end and all
+        // the way back past the port before the absorbing end can take it:
+        // about twice the ring-down here, 2000 steps against 1000. The bar was
+        // 2 while the domain's electric walls were broken and this was not
+        // really WR-90. Energy is checked every 100 steps, so each count is
+        // only good to ±100; 1.5 still separates a launched mode from nothing
+        // launched, where the two would agree.
         XCTAssertGreaterThan(
-            Double(shorted) / Double(absorbed), 2.0,
+            Double(shorted) / Double(absorbed), 1.5,
             "a mode that actually propagates must leave through an absorbing end "
                 + "far sooner than through a shorting one (absorbed \(absorbed), shorted \(shorted))"
         )

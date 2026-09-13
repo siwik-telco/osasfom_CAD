@@ -46,10 +46,11 @@ final class DipoleReturnLossTests: XCTestCase {
         )
         state.bodies = [topArm, bottomArm]
 
-        state.simulation.domain = DomainSettings(
-            mode: .automatic,
-            padding: Vector3Expression(Vec3(repeating: 62))
-        )
+        // The default domain: half a wavelength of padding at 0.8 GHz. The
+        // 62 mm this used to have is thinner than the 8-cell absorber on a
+        // 15 mm mesh, so the whole dipole sat inside the lossy layer and the
+        // dip this test accepted was largely the absorber's loading.
+        state.simulation.domain = DomainSettings()
         state.simulation.frequency = FrequencyRange(minimumHertz: 0.8e9, maximumHertz: 2.0e9)
         state.simulation.mesh = MeshSettings(cellsPerWavelength: 10)
         state.simulation.ports = [

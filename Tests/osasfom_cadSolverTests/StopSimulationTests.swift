@@ -27,7 +27,9 @@ final class StopSimulationTests: XCTestCase {
             materialID: MaterialLibrary.pecID
         )
         state.bodies = [topArm, bottomArm]
-        state.simulation.domain = DomainSettings(mode: .automatic, padding: Vector3Expression(Vec3(repeating: 62)))
+        // Half a wavelength of padding, the default: anything much tighter
+        // puts the dipole inside the absorbing layer, and the run is refused.
+        state.simulation.domain = DomainSettings()
         state.simulation.frequency = FrequencyRange(minimumHertz: 0.8e9, maximumHertz: 2.0e9)
         state.simulation.mesh = MeshSettings(cellsPerWavelength: 10)
         state.simulation.ports = [

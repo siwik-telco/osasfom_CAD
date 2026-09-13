@@ -48,7 +48,9 @@ final class EndCriteriaTests: XCTestCase {
                 materialID: MaterialLibrary.pecID
             )
         ]
-        state.simulation.domain = DomainSettings(mode: .automatic, padding: Vector3Expression(Vec3(repeating: 62)))
+        // Half a wavelength of padding, the default. 62 mm put the dipole
+        // inside the 8-cell absorber, which damped the ring-down being timed.
+        state.simulation.domain = DomainSettings()
         state.simulation.frequency = FrequencyRange(minimumHertz: 0.8e9, maximumHertz: 2.0e9)
         state.simulation.mesh = MeshSettings(cellsPerWavelength: 10)
         state.simulation.excitation.waveform = waveform

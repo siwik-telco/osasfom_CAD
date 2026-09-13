@@ -30,7 +30,9 @@ final class NoConductorNearPortTests: XCTestCase {
             materialID: armMaterial
         )
         state.bodies = [topArm, bottomArm]
-        state.simulation.domain = DomainSettings(mode: .automatic, padding: Vector3Expression(Vec3(repeating: 62)))
+        // Half a wavelength of padding, the default, so the absorbing layer
+        // clears the arms and the run is not refused for that instead.
+        state.simulation.domain = DomainSettings()
         state.simulation.frequency = FrequencyRange(minimumHertz: 0.8e9, maximumHertz: 2.0e9)
         state.simulation.mesh = MeshSettings(cellsPerWavelength: 10)
         state.simulation.ports = [
@@ -122,7 +124,10 @@ final class NoConductorNearPortTests: XCTestCase {
 
         var state = CADModelState(name: "Patch", lengthUnit: .millimeter)
         state.bodies = [substrate, trace, ground]
-        state.simulation.domain = DomainSettings(mode: .automatic, padding: Vector3Expression(Vec3(repeating: 30)))
+        // Half a wavelength of padding, the default. 30 mm is thinner than the
+        // 8-cell absorbing layer, which would refuse the run before the check
+        // this test is about.
+        state.simulation.domain = DomainSettings()
         state.simulation.frequency = FrequencyRange(minimumHertz: 2.0e9, maximumHertz: 3.0e9)
         state.simulation.mesh = MeshSettings(cellsPerWavelength: 10)
         state.simulation.ports = [

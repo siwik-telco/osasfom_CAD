@@ -180,6 +180,13 @@ public struct MaterialDefinition: Identifiable, Codable, Hashable, Sendable {
         }
     }
 
+    /// Whether a body made of this material is indistinguishable from the
+    /// vacuum background, and so changes nothing the solver computes.
+    public var isVacuumEquivalent: Bool {
+        kind == .dielectric && epsilonR == 1 && muR == 1
+            && electricConductivity == 0 && magneticConductivity == 0 && dispersion.isNone
+    }
+
     /// Sets `electricConductivity` from a loss tangent at a reference frequency.
     ///
     /// The result is rounded to 12 significant digits. That is far below any

@@ -174,7 +174,10 @@ simulation and the run says so.
 (difference) and Trim (intersection) steps, each with its own primitive and
 placement. The history is editable after the fact — steps can be disabled,
 reordered or removed. Booleans are evaluated analytically for the physics and
-by BSP CSG for display, so the viewport and the solver cannot disagree.
+by BSP CSG for display, so the viewport and the solver cannot disagree. The
+one exception is a zero-thickness sheet, which has no volume for CSG to cut:
+the viewport draws it whole, while the solver still cuts slots and holes out
+of it and joins added pieces, edge by edge.
 
 **Placement.** Position, rotation (Euler, XYZ) and scale, all parametric.
 Negative scale mirrors, and triangle winding is corrected so lighting stays
@@ -244,6 +247,13 @@ cell in the model.
 **Domain** — Automatic (model bounds plus padding), From frequency (padding
 derived from the wavelength), or Manual bounds. Padding is itself parametric,
 so `lambda0/2` works.
+
+The absorbing layer is cut from that padding — it is the outermost PML cells
+of the domain — so its thickness follows the mesh. A run is refused if the
+layer reaches into a body, and warns when the model comes closer to it than
+λ/8 at the lowest frequency. A body that runs all the way through the layer to
+the edge of the domain, such as a substrate or ground plane meant to look
+infinite, is exempt on that face.
 
 **Boundaries** — per face: PML (graded absorbing layer), Electric wall (PEC),
 Magnetic wall (PMC), Periodic. PML cell count is configurable. Walls sit
@@ -487,11 +497,11 @@ tested).
 **Known limitations.**
 
 *The absorbing boundary is a matched lossy layer, not a split-field PML.* It is
-reflectionless at normal incidence and degrades at oblique. Measured on a WR-90
-guide, it rings down about 5× faster than a shorting wall — good, not perfect.
-Consequences: absolute |S11| from a waveguide port reads several dB high, and
-far-field patterns carry some boundary reflection. Resonant *frequencies* are
-much less affected than absolute magnitudes.
+reflectionless at normal incidence and degrades at oblique, and it is matched to
+a plane wave rather than to a guided mode, so it reflects part of a waveguide
+mode, most near cutoff. Consequences: absolute |S11| from a waveguide port
+reads high, and far-field patterns carry some boundary reflection. Resonant
+*frequencies* are much less affected than absolute magnitudes.
 
 *Periodic boundaries are not implemented* — a face set to Periodic is
 simulated as an electric wall, and the model warns about it.

@@ -398,7 +398,8 @@ public final class CADMaterialProvider: MaterialProvider {
 ///
 /// The fix is the standard one: stop treating it as a material and impose the
 /// boundary condition. Tangential E vanishes on a perfect conductor, so every
-/// edge lying in the sheet's plane and inside its outline is forced to zero.
+/// edge lying in the sheet's plane and inside the sheet — its boolean steps
+/// applied — is forced to zero.
 public enum ZeroThicknessConductors {
 
     /// Edges to force, for every visible body that is a zero-thickness sheet
@@ -447,28 +448,24 @@ public enum ZeroThicknessConductors {
                 continue
             }
 
-            let bounds = body.axisAlignedBounds
+            // The sheet's own plane. Not `axisAlignedBounds`, which an Add
+            // step with any thickness stretches off the surface.
+            let plane = body.position[normal]
             let normalIndex = axisIndex(normal)
-            let planeLines = lines.metersLines[normalIndex]
-            let planeIndex = nearestIndex(planeLines, unit.toMeters(bounds.minimum[normal]))
+            let planeIndex = nearestIndex(lines.metersLines[normalIndex], unit.toMeters(plane))
 
-            // The two in-plane axes carry the tangential field.
+            // The two in-plane axes carry the tangential field. Their lines
+            // go back into project units, the frame containment works in.
             let (first, second) = normal.perpendicular
             let firstIndex = axisIndex(first), secondIndex = axisIndex(second)
-            let firstLines = lines.metersLines[firstIndex]
-            let secondLines = lines.metersLines[secondIndex]
+            let firstLines = lines.metersLines[firstIndex].map(unit.fromMeters)
+            let secondLines = lines.metersLines[secondIndex].map(unit.fromMeters)
 
-            let firstLow = nearestIndex(firstLines, unit.toMeters(bounds.minimum[first]))
-            let firstHigh = nearestIndex(firstLines, unit.toMeters(bounds.maximum[first]))
-            let secondLow = nearestIndex(secondLines, unit.toMeters(bounds.minimum[second]))
-            let secondHigh = nearestIndex(secondLines, unit.toMeters(bounds.maximum[second]))
-            guard firstHigh > firstLow, secondHigh > secondLow else {
-                warnings.append(
-                    "“\(body.name)” is smaller than one mesh cell, so it covers no grid edges and is not "
-                        + "simulated. Refine the mesh around it, or give it a size the mesh can resolve."
-                )
-                continue
-            }
+            // Where edges could be: within a line of the bounding box, which
+            // Add steps widen. Whether each one is metal is decided below.
+            let bounds = body.axisAlignedBounds
+            let firstCandidates = candidateRange(firstLines, from: bounds.minimum[first], to: bounds.maximum[first])
+            let secondCandidates = candidateRange(secondLines, from: bounds.minimum[second], to: bounds.maximum[second])
 
             func position(_ a: Int, _ b: Int) -> (Int, Int, Int) {
                 var pos = (0, 0, 0)
@@ -490,21 +487,82 @@ public enum ZeroThicknessConductors {
                 return pos
             }
 
-            // An edge belongs to the sheet when it lies inside the outline.
-            // Edge `i` spans node i to i+1, so the along-axis index stops one
-            // short while the transverse one includes the far boundary.
-            for a in firstLow..<firstHigh {
-                for b in secondLow...secondHigh {
-                    result.append((direction: firstIndex, pos: position(a, b)))
+            /// Whether the edge from line `edge` to `edge + 1` along `along`,
+            /// lying on line `node` of the other in-plane axis, is metal.
+            ///
+            /// Its midpoint is tested against the body with the boolean steps
+            /// applied, through the same `ShapeContainment` the volumetric
+            /// material path uses. The outline used to be the bounding box:
+            /// a slot or hole cut by Subtract stayed metal, and an Add step
+            /// filled the whole box around the sheet and its addition.
+            ///
+            /// A midpoint exactly on the rim of a cut is metal too.
+            /// Containment includes every shape's boundary, so a Subtract
+            /// removes its own rim; probing a hair to either side across the
+            /// edge puts it back, and a hole's rim is treated exactly like the
+            /// outer outline.
+            func isMetal(along: Axis, edge: Int, node: Int) -> Bool {
+                let across = along == first ? second : first
+                let alongLines = along == first ? firstLines : secondLines
+                let acrossLines = along == first ? secondLines : firstLines
+                let hair = closureOffset(acrossLines, at: node)
+                var point = Vec3.zero
+                point[normal] = plane
+                point[along] = (alongLines[edge] + alongLines[edge + 1]) / 2
+                for offset in [0, -hair, hair] {
+                    point[across] = acrossLines[node] + offset
+                    if ShapeContainment.contains(body, worldPoint: point) { return true }
+                }
+                return false
+            }
+
+            // Edge `i` spans line i to i+1, so an edge range stops one short
+            // of its last line while the lines it can sit on include both ends.
+            var claimed: [(direction: Int, pos: (Int, Int, Int))] = []
+            var claimedDirections = Set<Int>()
+            for along in [first, second] {
+                let edgeRange = along == first ? firstCandidates : secondCandidates
+                let nodeRange = along == first ? secondCandidates : firstCandidates
+                for edge in edgeRange.lowerBound..<edgeRange.upperBound {
+                    for node in nodeRange where isMetal(along: along, edge: edge, node: node) {
+                        let pos = along == first ? position(edge, node) : position(node, edge)
+                        claimed.append((direction: axisIndex(along), pos: pos))
+                        claimedDirections.insert(axisIndex(along))
+                    }
                 }
             }
-            for a in firstLow...firstHigh {
-                for b in secondLow..<secondHigh {
-                    result.append((direction: secondIndex, pos: position(a, b)))
-                }
+
+            // Metal along only one direction is a row of unconnected rungs —
+            // what a sheet narrower than a cell, with no line through it,
+            // leaves behind. It conducts nothing, so it is reported instead.
+            guard claimedDirections.count == 2 else {
+                warnings.append(
+                    "“\(body.name)” is smaller than one mesh cell, so it covers no grid edges and is not "
+                        + "simulated. Refine the mesh around it, or give it a size the mesh can resolve."
+                )
+                continue
             }
+            result.append(contentsOf: claimed)
         }
         return result
+    }
+
+    /// Indices of the lines that could bound an edge of something spanning
+    /// `low...high`: those within one line of either end.
+    private static func candidateRange(_ lines: [Double], from low: Double, to high: Double) -> ClosedRange<Int> {
+        let lower = max(nearestIndex(lines, low) - 1, 0)
+        let upper = min(nearestIndex(lines, high) + 1, lines.count - 1)
+        return lower...max(lower, upper)
+    }
+
+    /// A step across line `index` too short to reach the next line but well
+    /// clear of containment's rounding tolerance: a thousandth of the narrower
+    /// cell beside it.
+    private static func closureOffset(_ lines: [Double], at index: Int) -> Double {
+        let below = index > 0 ? lines[index] - lines[index - 1] : .infinity
+        let above = index + 1 < lines.count ? lines[index + 1] - lines[index] : .infinity
+        let narrower = min(below, above)
+        return narrower.isFinite ? narrower * 1e-3 : 0
     }
 
     /// Why a zero-thickness sheet of `material` is left out of the simulation,
@@ -517,10 +575,7 @@ public enum ZeroThicknessConductors {
         case .perfectMagneticConductor:
             return "a magnetic conductor. Only electric conductors can be imposed on a surface, so it is not simulated."
         case .dielectric:
-            let isVacuum = material.epsilonR == 1 && material.muR == 1
-                && material.electricConductivity == 0 && material.magneticConductivity == 0
-                && material.dispersion.isNone
-            guard !isVacuum else { return nil }
+            guard !material.isVacuumEquivalent else { return nil }
             return "which is not a conductor across the simulated band. A surface has no volume for a dielectric "
                 + "or lossy material to fill, so it is not simulated. Give it a thickness, or assign a metal."
         }
@@ -856,17 +911,14 @@ extension LumpedPortExtension {
 /// The port still belongs at the end of a guide with an absorbing boundary
 /// behind it, so the backward wave leaves rather than returning later.
 ///
-/// **Accuracy caveat, measured not guessed.** `absorbingBoundary` here is a
-/// graded lossy layer tuned for free-space plane waves, and a guided mode is
-/// neither: its wave impedance is `Z_TE`, not `η`, and its phase velocity is
-/// above c. Terminating a WR-90 guide with it rings down in 2400 steps against
-/// 12000 for a shorting wall — so it absorbs, but only about five times better
-/// than a short circuit, leaving roughly two thirds of the amplitude coming
-/// back per bounce. The standing wave that produces is real, and this port
-/// reports it faithfully; what it means is that |S11| from a nominally matched
-/// waveguide will read several dB rather than the near-zero a true PML would
-/// give. Mode geometry, cutoff and dispersion are unaffected. Fixing it is a
-/// boundary-condition job, not a port one.
+/// **Accuracy caveat.** `absorbingBoundary` here is a graded lossy layer tuned
+/// for free-space plane waves, and a guided mode is neither: its wave
+/// impedance is `Z_TE`, not `η`, and its phase velocity is above c. The layer
+/// therefore reflects part of the mode, most near cutoff. The standing wave
+/// that produces is real, and this port reports it faithfully; what it means
+/// is that |S11| from a nominally matched waveguide will not reach the
+/// near-zero a true PML would give. Mode geometry, cutoff and dispersion are
+/// unaffected. Fixing it is a boundary-condition job, not a port one.
 public final class WaveguidePortExtension: EngineExtension, PortRecorder {
     /// One Yee edge on the port plane, with everything needed to convert
     /// between the solver's edge quantities and physical fields.
@@ -1385,6 +1437,8 @@ public final class SimulationRunner: ObservableObject {
         case degenerateWaveguidePort(String)
         case waveguidePortBelowCutoff(name: String, cutoffHertz: Double)
         case noConductorNearExcitedPort(String)
+        /// A body reaches into the absorbing layer; the report says where.
+        case absorberOverlapsModel(AbsorbingBoundaryClearance)
 
         public var errorDescription: String? {
             switch self {
@@ -1403,6 +1457,8 @@ public final class SimulationRunner: ObservableObject {
                 )
             case .noConductorNearExcitedPort(let name):
                 return "Port “\(name)” isn't touching a conductor on either terminal. Its resistor would sit alone in free space, perfectly matched to its own reference impedance — the result would be a flat, meaningless S11 near 0 dB. Assign a conductive material (e.g. PEC) to the body the port should feed, or move the port terminals so they meet it."
+            case .absorberOverlapsModel(let clearance):
+                return clearance.overlapDescription
             }
         }
     }
@@ -1603,7 +1659,7 @@ public final class SimulationRunner: ObservableObject {
     public func run(document: CADDocument) throws -> Task<Void, Never> {
         let resolved = document.resolved
         guard resolved.errorCount == 0 else { throw RunnerError.modelHasErrors(resolved.errorCount) }
-        guard resolved.simulation.domain != nil else { throw RunnerError.noDomain }
+        guard let domain = resolved.simulation.domain else { throw RunnerError.noDomain }
         guard resolved.simulation.ports.contains(where: \.isExcited) else {
             throw RunnerError.noExcitedLumpedPort
         }
@@ -1629,21 +1685,38 @@ public final class SimulationRunner: ObservableObject {
             }
         }
 
+        // The absorbing layer is cut from the padding and is a number of cells
+        // thick, so whether it reaches the model depends on the mesh. Checked
+        // on the real grid, before any of the expensive setup.
+        let clearance = AbsorbingBoundaryClearance(
+            bodies: resolved.bodies,
+            materials: document.state.materials,
+            domain: domain,
+            boundaries: setup.boundaries,
+            frequency: setup.frequency,
+            unit: unit,
+            lines: lines
+        )
+        guard clearance.overlaps.isEmpty else { throw RunnerError.absorberOverlapsModel(clearance) }
+
         let op = Operator()
         op.setupGrid(discLines: lines.metersLines, gridDeltaUnit: 1.0) // lines are already in meters
         op.materialProvider = materialProvider
         op.absorbingBoundary = makeAbsorbingBoundary(boundaries: setup.boundaries, lines: lines.metersLines)
 
+        // Everything the run cannot honour exactly, published whether or not
+        // it gets as far as stepping.
+        var warnings = clearance.warning.map { [$0] } ?? []
+        defer { self.solverWarnings = warnings }
+
         // Infinitely thin conductors are a boundary condition, not a material.
-        var sheetWarnings: [String] = []
-        defer { self.solverWarnings = sheetWarnings }
         op.forcedPECEdges = ZeroThicknessConductors.edges(
             bodies: resolved.bodies,
             materials: document.state.materials,
             unit: unit,
             lines: lines,
             maximumHertz: setup.frequency.maximumHertz,
-            warnings: &sheetWarnings
+            warnings: &warnings
         )
 
         let handle = EngineHandle()

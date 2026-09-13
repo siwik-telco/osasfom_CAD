@@ -218,4 +218,143 @@ final class ZeroThicknessConductorTests: XCTestCase {
         let pmc = MaterialDefinition(name: "PMC", color: .neutralGray, kind: .perfectMagneticConductor)
         XCTAssertFalse(pmc.actsAsPerfectElectricConductor(upToHertz: top))
     }
+
+    // MARK: - Boolean steps
+
+    /// The claimed edges, keyed as `key` makes them, with the grid they sit on.
+    private func claimedEdges(_ state: CADModelState) throws -> (
+        edges: [(direction: Int, pos: (Int, Int, Int))],
+        keys: Set<String>,
+        lines: GridMesher.Lines
+    ) {
+        var warnings: [String] = []
+        let claimed = try edges(state, warnings: &warnings)
+        XCTAssertTrue(warnings.isEmpty, "\(warnings)")
+        let lines = try XCTUnwrap(
+            GridMesher.makeDiscLines(resolved: ModelResolver.resolve(state), setup: state.simulation, unit: state.lengthUnit)
+        )
+        return (claimed, Set(claimed.map { key($0.direction, $0.pos) }), lines)
+    }
+
+    private func key(_ direction: Int, _ pos: (Int, Int, Int)) -> String {
+        "\(direction):\(pos.0),\(pos.1),\(pos.2)"
+    }
+
+    /// Index of the grid line at `millimetres` on `axis`, which must exist.
+    private func line(_ lines: GridMesher.Lines, _ axis: Axis, _ millimetres: Double) -> Int {
+        let axisLines = lines.metersLines[axisIndex(axis)]
+        let index = nearestIndex(axisLines, millimetres / 1000)
+        XCTAssertEqual(
+            axisLines[index] * 1000, millimetres, accuracy: 1e-9,
+            "expected a line at \(axis.displayName) = \(millimetres) mm"
+        )
+        return index
+    }
+
+    /// Without boolean steps a sheet claims exactly the edges it always did:
+    /// every edge within its rectangle, boundary lines included.
+    func testSheetWithoutBooleansClaimsExactlyItsRectangle() throws {
+        let (_, claimed, lines) = try claimedEdges(makeState())
+        let xs = lines.metersLines[0].map { $0 * 1000 }
+        let ys = lines.metersLines[1].map { $0 * 1000 }
+
+        func rectangle(halfWidth: Double, halfDepth: Double, z: Double) -> Set<String> {
+            let k = line(lines, .z, z)
+            func inX(_ value: Double) -> Bool { abs(value) <= halfWidth + 1e-9 }
+            func inY(_ value: Double) -> Bool { abs(value) <= halfDepth + 1e-9 }
+            var keys = Set<String>()
+            for i in 0..<(xs.count - 1) where inX(xs[i]) && inX(xs[i + 1]) {
+                for j in ys.indices where inY(ys[j]) { keys.insert(key(0, (i, j, k))) }
+            }
+            for j in 0..<(ys.count - 1) where inY(ys[j]) && inY(ys[j + 1]) {
+                for i in xs.indices where inX(xs[i]) { keys.insert(key(1, (i, j, k))) }
+            }
+            return keys
+        }
+
+        let expected = rectangle(halfWidth: board / 2, halfDepth: board / 2, z: 0)
+            .union(rectangle(halfWidth: patchW / 2, halfDepth: patchL / 2, z: h))
+        XCTAssertEqual(claimed, expected)
+    }
+
+    /// A slot cut by Subtract must be missing from the metal, rim kept. The
+    /// outline used to be the bounding box, so every edge inside it was metal
+    /// and the slot simply was not there.
+    func testSubtractedSlotIsCutOutOfTheSheet() throws {
+        var state = makeState()
+        let patch = try XCTUnwrap(state.bodies.firstIndex { $0.name == "Patch" })
+        // A 4 × 30 mm slot drawn as a sheet in the patch's own plane, centred
+        // on x = 10 mm. The fixed line at x = 10 puts a node inside it.
+        state.bodies[patch].booleans = [
+            BooleanOperation(
+                kind: .subtract,
+                primitive: .sheet(SheetSpec(
+                    width: Expression(4), depth: Expression(30),
+                    begin: Expression(h), end: Expression(h), normal: .z
+                )),
+                transform: BodyTransform(position: Vector3Expression(Vec3(x: 10, y: 0, z: 0)))
+            )
+        ]
+        state.simulation.mesh.fixedLinesX = [Expression(10)]
+
+        let (_, claimed, lines) = try claimedEdges(state)
+        let z = line(lines, .z, h)
+        let x8 = line(lines, .x, 8), x10 = line(lines, .x, 10), x12 = line(lines, .x, 12)
+        XCTAssertEqual(x10, x8 + 1, "one cell either side of the slot's middle line")
+        XCTAssertEqual(x12, x10 + 1)
+        // The y edge leaving the slot's lower rim runs inside the slot, and so
+        // does the node it reaches.
+        let yRim = line(lines, .y, -15)
+        let yInside = yRim + 1
+        XCTAssertLessThan(lines.metersLines[1][yInside], 0.015, "a node inside the slot")
+
+        XCTAssertFalse(claimed.contains(key(1, (x10, yRim, z))), "the middle of the slot is not metal")
+        XCTAssertTrue(claimed.contains(key(1, (x8, yRim, z))), "its rim is")
+        XCTAssertTrue(claimed.contains(key(1, (x12, yRim, z))), "on both sides")
+        XCTAssertFalse(claimed.contains(key(0, (x8, yInside, z))), "edges across the slot are cut")
+        XCTAssertFalse(claimed.contains(key(0, (x10, yInside, z))))
+
+        XCTAssertTrue(claimed.contains(key(0, (x8 - 1, yInside, z))), "the patch beside the slot is untouched")
+        XCTAssertTrue(claimed.contains(key(0, (x12, yInside, z))))
+        XCTAssertTrue(claimed.contains(key(1, (x10, line(lines, .y, 15), z))), "and so is the patch past its end")
+    }
+
+    /// A feed line joined with Add must add exactly itself. The bounding box of
+    /// patch and feed used to be filled solid — and a solid tool like this one
+    /// stretched that box off the surface, putting the sheet on the wrong plane.
+    func testAddedFeedLineJoinsTheSheetWithoutFillingItsBoundingBox() throws {
+        var state = makeState()
+        let patch = try XCTUnwrap(state.bodies.firstIndex { $0.name == "Patch" })
+        // A 3 mm strip from the board edge up to the patch, drawn as a solid
+        // straddling the patch plane by half a millimetre either side.
+        state.bodies[patch].booleans = [
+            BooleanOperation(
+                kind: .add,
+                primitive: .box(BoxSpec(
+                    beginX: Expression(-1.5), endX: Expression(1.5),
+                    beginY: Expression(-board / 2), endY: Expression(-patchL / 2),
+                    beginZ: Expression(h - 0.5), endZ: Expression(h + 0.5)
+                ))
+            )
+        ]
+
+        let (edges, claimed, lines) = try claimedEdges(state)
+        let ground = line(lines, .z, 0), surface = line(lines, .z, h)
+        XCTAssertNotEqual(line(lines, .z, h - 0.5), surface, "the solid puts lines off the patch plane")
+        XCTAssertTrue(
+            edges.allSatisfy { $0.pos.2 == ground || $0.pos.2 == surface },
+            "every edge lies on the ground or the patch plane, none on the added solid's faces"
+        )
+
+        // A node alongside the feed, below the patch.
+        let yFeed = line(lines, .y, -board / 2) + 1
+        XCTAssertLessThan(lines.metersLines[1][yFeed] * 1000, -patchL / 2, "a node below the patch")
+        let xFeed = line(lines, .x, 0)
+        let xBeside = line(lines, .x, 1.5) + 1
+        XCTAssertLessThan(lines.metersLines[0][xBeside + 1] * 1000, patchW / 2, "beside the feed, within the patch's width")
+
+        XCTAssertTrue(claimed.contains(key(0, (xFeed, yFeed, surface))), "the feed line is metal")
+        XCTAssertFalse(claimed.contains(key(0, (xBeside, yFeed, surface))), "beside it, below the patch, is not")
+        XCTAssertTrue(claimed.contains(key(0, (xBeside, line(lines, .y, 6.18), surface))), "the patch itself still is")
+    }
 }

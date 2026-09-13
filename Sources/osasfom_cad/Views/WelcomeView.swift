@@ -31,7 +31,7 @@ struct WelcomeView: View {
                     .interpolation(.high)
                     .scaledToFit()
                     .frame(width: 132, height: 132)
-                    .accessibilityLabel("osasfom_cad")
+                    .accessibilityLabel("osasfom")
             } else {
                 // The bundle should always carry the logo; if it somehow
                 // doesn't, the window still has to be usable.
@@ -40,7 +40,7 @@ struct WelcomeView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Text("osasfom_cad")
+            Text("osasfom")
                 .font(.system(size: 24, weight: .semibold))
                 .padding(.top, 14)
 

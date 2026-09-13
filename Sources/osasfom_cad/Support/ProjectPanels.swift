@@ -38,7 +38,7 @@ enum ProjectPanels {
         panel.allowedContentTypes = [projectContentType, .json]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
-        panel.message = "Open an osasfom_cad project."
+        panel.message = "Open an osasfom project."
         guard panel.runModal() == .OK else { return nil }
         return panel.url
     }

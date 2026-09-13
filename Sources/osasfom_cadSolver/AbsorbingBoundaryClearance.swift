@@ -45,10 +45,6 @@ public struct AbsorbingBoundaryClearance: Sendable {
         public let bodyName: String
         /// Thickness of the layer on this face as meshed, project units.
         public let layerThickness: Double
-        /// Width of the outermost cell on this face, project units. Padding
-        /// added there is filled at about this size, so it sets how thick the
-        /// layer becomes once it has room.
-        public let outermostCell: Double
         /// From the inner edge of the layer to the body, project units.
         /// Negative when the body reaches into the layer.
         public let clearance: Double
@@ -63,6 +59,8 @@ public struct AbsorbingBoundaryClearance: Sendable {
     public let lowestHertz: Double
     /// λ/8 at `lowestHertz`, project units.
     public let recommendedClearance: Double
+    /// The widest cell the mesher makes, project units.
+    public let baseCell: Double
     /// Faces whose layer reaches into a body. Any entry means the run must not
     /// start.
     public let overlaps: [Approach]
@@ -85,6 +83,7 @@ public struct AbsorbingBoundaryClearance: Sendable {
         self.pmlCellCount = cells
         self.lowestHertz = frequency.minimumHertz
         self.recommendedClearance = recommended
+        self.baseCell = unit.fromMeters(lines.baseCellMeters)
 
         // Only what the solver puts on the grid. Vacuum is the background
         // already, and a zero-thickness sheet exists only as a conductor.
@@ -120,9 +119,6 @@ public struct AbsorbingBoundaryClearance: Sendable {
 
                 let edge = isUpper ? axisLines[count - 1] : axisLines[0]
                 let inner = isUpper ? axisLines[count - 1 - layerCells] : axisLines[layerCells]
-                let outermostCell = isUpper
-                    ? axisLines[count - 1] - axisLines[count - 2]
-                    : axisLines[1] - axisLines[0]
 
                 var nearest: (name: String, clearance: Double)?
                 for body in simulated {
@@ -147,7 +143,6 @@ public struct AbsorbingBoundaryClearance: Sendable {
                     face: Face(axis: axis, isUpper: isUpper),
                     bodyName: nearest.name,
                     layerThickness: abs(edge - inner),
-                    outermostCell: outermostCell,
                     clearance: nearest.clearance
                 )
                 if nearest.clearance < -tolerance {
@@ -161,27 +156,26 @@ public struct AbsorbingBoundaryClearance: Sendable {
         self.tooClose = tooClose
     }
 
-    /// Padding `approach`'s face needs to clear the layer by
-    /// `recommendedClearance`, project units.
+    /// Padding a face needs to clear the layer by `recommendedClearance`,
+    /// project units.
     ///
-    /// Sized on the outermost cell rather than on the layer as meshed, which
-    /// is thinner wherever it overlaps the model's own finer cells, with one
-    /// cell of slack for the way the mesher rounds a span to whole cells.
-    public func requiredPadding(for approach: Approach) -> Double {
-        let layer = max(approach.layerThickness, Double(pmlCellCount + 1) * approach.outermostCell)
-        return layer + recommendedClearance
+    /// No cell is wider than the base cell, so however padding is added, a
+    /// layer of `pmlCellCount` cells can be no thicker than that many base
+    /// cells. The layer as meshed now is no guide: where it overlaps the model
+    /// it is partly made of the model's own finer cells.
+    public var requiredPadding: Double {
+        Double(pmlCellCount) * baseCell + recommendedClearance
     }
 
     /// Why the run must not start, or `nil` when no body reaches into the layer.
     public var overlapDescription: String? {
         guard let worst = overlaps.min(by: { $0.clearance < $1.clearance }) else { return nil }
-        let required = overlaps.map(requiredPadding(for:)).max() ?? 0
         return "The absorbing boundary reaches into the model on \(Self.listed(overlaps.map(\.face.name))). "
             + "On \(worst.face.name) the \(pmlCellCount)-cell layer is \(length(worst.layerThickness)) thick, "
             + "but “\(worst.bodyName)” is only \(length(worst.distanceFromFace)) from the edge of the domain. "
             + "A body inside the layer is damped and detuned by it, so the result would describe the absorber "
             + "as much as the antenna. Give \(overlaps.count == 1 ? "that face" : "those faces") at least "
-            + "\(length(required)) of padding — room for the layer plus λ/8 at "
+            + "\(length(requiredPadding)) of padding — room for the layer plus λ/8 at "
             + "\(FrequencyFormatter.string(hertz: lowestHertz)) — or use fewer PML cells."
     }
 

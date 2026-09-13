@@ -156,6 +156,10 @@ public struct SolverExport: Encodable, Sendable {
         public let minCellSizeMeters: Double?
         public let maxGrowthRatio: Double
         public let snapToBodyEdges: Bool
+        public let thirdsRuleOnMetalEdges: Bool
+        public let minimumCellsPerLayer: Int
+        public let minimumCellsPerMetalFeature: Int
+        public let minimumCellsPerFeedGap: Int
         public let fixedLinesXMeters: [Double]
         public let fixedLinesYMeters: [Double]
         public let fixedLinesZMeters: [Double]
@@ -325,6 +329,10 @@ public enum SolverExportEncoder {
             minCellSizeMeters: plan.minCellSize.map(unit.toMeters),
             maxGrowthRatio: setup.mesh.maxGrowthRatio,
             snapToBodyEdges: setup.mesh.snapToBodyEdges,
+            thirdsRuleOnMetalEdges: setup.mesh.thirdsRuleOnMetalEdges,
+            minimumCellsPerLayer: setup.mesh.minimumCellsPerLayer,
+            minimumCellsPerMetalFeature: setup.mesh.minimumCellsPerMetalFeature,
+            minimumCellsPerFeedGap: setup.mesh.minimumCellsPerFeedGap,
             fixedLinesXMeters: plan.fixedLinesX.map(unit.toMeters),
             fixedLinesYMeters: plan.fixedLinesY.map(unit.toMeters),
             fixedLinesZMeters: plan.fixedLinesZ.map(unit.toMeters),

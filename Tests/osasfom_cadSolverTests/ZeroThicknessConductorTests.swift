@@ -171,10 +171,14 @@ final class ZeroThicknessConductorTests: XCTestCase {
     /// FR-4 sheet has nothing to add — but that has to be said rather than
     /// discovered later from a result that quietly ignores it.
     func testNonConductingSheetIsReportedRatherThanSilentlyIgnored() throws {
+        // Lines exactly on the patch's edges in both models: with the thirds
+        // rule on, the coverlay's own lines would override it in only one.
+        var plain = makeState()
+        plain.simulation.mesh.thirdsRuleOnMetalEdges = false
         var baselineWarnings: [String] = []
-        let baseline = try edges(makeState(), warnings: &baselineWarnings)
+        let baseline = try edges(plain, warnings: &baselineWarnings)
 
-        var state = makeState()
+        var state = plain
         // Same outline as the patch, so the mesh — and every other edge — is
         // unchanged.
         state.bodies.append(
@@ -296,6 +300,9 @@ final class ZeroThicknessConductorTests: XCTestCase {
             )
         ]
         state.simulation.mesh.fixedLinesX = [Expression(10)]
+        // Rim lines exactly on the cut, so the edges around it can be named.
+        state.simulation.mesh.thirdsRuleOnMetalEdges = false
+        state.simulation.mesh.minimumCellsPerMetalFeature = 1
 
         let (_, claimed, lines) = try claimedEdges(state)
         let z = line(lines, .z, h)
@@ -338,6 +345,9 @@ final class ZeroThicknessConductorTests: XCTestCase {
             )
         ]
 
+        // Lines exactly on the strip's edges, so the edges around it can be named.
+        state.simulation.mesh.thirdsRuleOnMetalEdges = false
+        state.simulation.mesh.minimumCellsPerMetalFeature = 1
         let (edges, claimed, lines) = try claimedEdges(state)
         let ground = line(lines, .z, 0), surface = line(lines, .z, h)
         XCTAssertNotEqual(line(lines, .z, h - 0.5), surface, "the solid puts lines off the patch plane")

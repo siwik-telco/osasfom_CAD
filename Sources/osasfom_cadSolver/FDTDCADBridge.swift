@@ -37,18 +37,74 @@ import osasfom_cadCore
 public enum GridMesher {
 
     public struct Lines {
-        /// Linie siatki w metrach, gotowe do Operator.setupGrid(discLines:gridDeltaUnit: 1.0)
+        /// Grid lines in metres, ready for `Operator.setupGrid(discLines:gridDeltaUnit: 1.0)`.
         public let metersLines: [[Double]] // [xLines, yLines, zLines]
+        /// The cell size open space is filled at before any local rule refines
+        /// it, metres. No cell in `metersLines` is wider.
+        public let baseCellMeters: Double
     }
 
-    /// Buduje linie siatki na podstawie zrezolwowanego modelu.
-    /// Zasady (zgodne z duchem `MeshSettings` / `ResolvedMeshPlan`):
-    /// - punkty "sztywne" (fixed): granice domeny, krawędzie brył (jeśli
-    ///   snapToBodyEdges), krawędzie portów, granice regionów refinement,
-    ///   oraz `fixedLinesX/Y/Z` użytkownika,
-    /// - między kolejnymi punktami sztywnymi siatka jest wypełniana z
-    ///   docelowym rozmiarem komórki (mniejszym w obszarach refinement),
-    ///   z ograniczeniem narostu `maxGrowthRatio`.
+    /// A tenth of the local cell. Metal thinner than this is meshed as a
+    /// surface on one plane, and a dielectric layer, metal strip or feed gap
+    /// this thin earns no minimum cell count: resolving it would cut the time
+    /// step for a detail the grid cannot represent anyway.
+    static let thinFraction = 0.1
+
+    /// Metal the mesh treats as a surface: a zero-thickness sheet, or an
+    /// axis-aligned box or sheet thinner than `thinFraction` of its cell along
+    /// one axis — copper foil drawn with its real 35 µm.
+    struct Surface {
+        let body: ResolvedBody
+        let normal: Axis
+        /// Where the surface is meshed along `normal`, project units.
+        let plane: Double
+        /// The body's own extent along `normal`, all of it meshed onto `plane`.
+        let thickness: ClosedRange<Double>
+    }
+
+    /// A span along one axis that needs at least `cells` cells across it.
+    struct Feature {
+        let range: ClosedRange<Double>
+        let cells: Int
+
+        var cellSize: Double { (range.upperBound - range.lowerBound) / Double(cells) }
+    }
+
+    /// A metal edge placed by the thirds rule: a line a third of `cell` inside
+    /// the metal and one two thirds of it outside, so the edge sits a third of
+    /// the way into a cell of exactly that size.
+    struct ThirdsEdge {
+        let edge: Double
+        /// +1 when the metal lies above `edge` on its axis, −1 below.
+        let metalSide: Double
+        let cell: Double
+
+        var inner: Double { edge + metalSide * cell / 3 }
+        var outer: Double { edge - metalSide * 2 * cell / 3 }
+        var lower: Double { min(inner, outer) }
+        var upper: Double { max(inner, outer) }
+    }
+
+    /// Builds the grid lines for a resolved model.
+    ///
+    /// Lines are pinned to the domain, to body faces when snapping is on, to
+    /// port terminals, refinement regions and user-fixed lines. Each span
+    /// between two pinned lines is filled with cells no wider than its target,
+    /// ramping geometrically toward finer neighbours. The target is the finest
+    /// of the base cell, any refinement covering the span, and these rules:
+    ///
+    /// - **Dielectric layers** get `minimumCellsPerLayer` across their
+    ///   thickness. A 1.6 mm substrate under a 2.4 mm cell used to be one
+    ///   cell, too coarse for the fringing field that sets a patch's size.
+    /// - **Metal sheets** get `minimumCellsPerMetalFeature` across their width,
+    ///   and across any strip or slot their boolean steps add or cut.
+    /// - **Lumped ports** get `minimumCellsPerFeedGap` across their gap.
+    ///
+    /// A feature thinner than `thinFraction` of its cell is left to whatever
+    /// cells it gets. Thin metal goes further: it is meshed on one plane rather
+    /// than on both faces, where a 35 µm copper box used to force 35 µm cells
+    /// and cut the time step forty-fold. And with `thirdsRuleOnMetalEdges` on,
+    /// a metal sheet's edges are placed by the thirds rule instead of on a line.
     public static func makeDiscLines(
         resolved: ResolvedModel,
         setup: SimulationSetup,
@@ -56,82 +112,164 @@ public enum GridMesher {
     ) -> Lines? {
         guard let domain = resolved.simulation.domain else { return nil }
         let plan = resolved.simulation.mesh
+        let settings = setup.mesh
         let baseCell = plan.effectiveMaxCellSize ?? (domain.size.x + domain.size.y + domain.size.z) / 3 / 20
-        let minCell = plan.minCellSize ?? baseCell / 10
-        let growth = max(1.0, setup.mesh.maxGrowthRatio)
+        let growth = max(1.0, settings.maxGrowthRatio)
+        // Coordinates closer than this are the same line. Two bodies sharing a
+        // face routinely disagree in the last bit — a substrate's top at 1.575
+        // and the patch's bottom at 1.575 arrive via different arithmetic.
+        let coincident = (plan.minCellSize ?? baseCell / 10) * 1e-3
+
+        /// The cell the base size or a refinement region asks for at
+        /// `coordinate` on `axis`, before any feature rule.
+        func regionCell(_ coordinate: Double, _ axis: Axis) -> Double {
+            plan.refinements
+                .filter { coordinate >= $0.bounds.minimum[axis] && coordinate <= $0.bounds.maximum[axis] }
+                .reduce(baseCell) { min($0, $1.targetCellSize) }
+        }
+
+        let materials = Dictionary(resolved.materials.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let bodies = resolved.bodies.filter(\.isVisible)
+        let topHertz = setup.frequency.maximumHertz
+        let surfaces = bodies.compactMap { body in
+            surface(
+                body,
+                material: materials[body.materialID],
+                among: bodies,
+                topHertz: topHertz,
+                coincident: coincident,
+                regionCell: regionCell
+            )
+        }
+        let layers = bodies.filter { body in
+            guard let material = materials[body.materialID] else { return false }
+            return material.kind == .dielectric && !material.isVacuumEquivalent
+                && !material.actsAsPerfectElectricConductor(upToHertz: topHertz)
+        }
 
         func axisLines(_ axis: Axis) -> [Double] {
-            var fixed = Set<Double>()
-            fixed.insert(domain.minimum[axis])
-            fixed.insert(domain.maximum[axis])
+            var features: [Feature] = []
+            func require(_ low: Double, _ high: Double, cells: Int) {
+                let length = high - low
+                guard cells > 1, length > coincident else { return }
+                let local = regionCell((low + high) / 2, axis)
+                guard length >= thinFraction * local, length < Double(cells) * local else { return }
+                features.append(Feature(range: low...high, cells: cells))
+            }
+            for body in layers {
+                require(
+                    body.axisAlignedBounds.minimum[axis],
+                    body.axisAlignedBounds.maximum[axis],
+                    cells: settings.minimumCellsPerLayer
+                )
+            }
+            for surface in surfaces where surface.normal != axis {
+                let bounds = surface.body.axisAlignedBounds
+                require(bounds.minimum[axis], bounds.maximum[axis], cells: settings.minimumCellsPerMetalFeature)
+                for tool in surface.body.booleans {
+                    require(
+                        max(tool.axisAlignedBounds.minimum[axis], bounds.minimum[axis]),
+                        min(tool.axisAlignedBounds.maximum[axis], bounds.maximum[axis]),
+                        cells: settings.minimumCellsPerMetalFeature
+                    )
+                }
+            }
+            for port in resolved.simulation.ports where port.kind == .lumped && port.direction == axis {
+                require(port.bounds.minimum[axis], port.bounds.maximum[axis], cells: settings.minimumCellsPerFeedGap)
+            }
 
-            if setup.mesh.snapToBodyEdges {
-                // `snapBounds` is the body plus each of its boolean tools: a
-                // cut only lands where the numbers say if the grid has a line
-                // on the cut face, so a tool's edges are snap-worthy even
-                // though the tool removes material rather than adding it.
-                for body in resolved.bodies where body.isVisible {
-                    for bounds in body.snapBounds {
-                        fixed.insert(bounds.minimum[axis])
-                        fixed.insert(bounds.maximum[axis])
+            /// The finest cell any rule asks for at `coordinate`.
+            func targetCell(_ coordinate: Double) -> Double {
+                features
+                    .filter {
+                        coordinate >= $0.range.lowerBound - coincident && coordinate <= $0.range.upperBound + coincident
+                    }
+                    .reduce(regionCell(coordinate, axis)) { min($0, $1.cellSize) }
+            }
+
+            var pinned = [domain.minimum[axis], domain.maximum[axis]]
+            var thirds: [ThirdsEdge] = []
+            if settings.snapToBodyEdges {
+                for body in bodies {
+                    guard let surface = surfaces.first(where: { $0.body.id == body.id }) else {
+                        // `snapBounds` is the body plus each of its boolean
+                        // tools: a cut only lands where the numbers say if the
+                        // grid has a line on the cut face, so a tool's edges
+                        // are snap-worthy even though the tool removes material.
+                        for bounds in body.snapBounds {
+                            pinned.append(bounds.minimum[axis])
+                            pinned.append(bounds.maximum[axis])
+                        }
+                        continue
+                    }
+                    if surface.normal == axis {
+                        pinned.append(surface.plane)
+                        for tool in body.booleans {
+                            pinned.append(tool.axisAlignedBounds.minimum[axis])
+                            pinned.append(tool.axisAlignedBounds.maximum[axis])
+                        }
+                        continue
+                    }
+                    for edge in edgeCoordinates(of: surface, along: axis, coincident: coincident) {
+                        if settings.thirdsRuleOnMetalEdges,
+                           let side = metalSide(of: surface, at: edge, along: axis, probe: baseCell * 1e-4) {
+                            thirds.append(ThirdsEdge(edge: edge, metalSide: side, cell: targetCell(edge)))
+                        } else {
+                            pinned.append(edge)
+                        }
                     }
                 }
             }
             for port in resolved.simulation.ports {
-                fixed.insert(port.bounds.minimum[axis])
-                fixed.insert(port.bounds.maximum[axis])
+                pinned.append(port.bounds.minimum[axis])
+                pinned.append(port.bounds.maximum[axis])
             }
             for refinement in plan.refinements {
-                fixed.insert(refinement.bounds.minimum[axis])
-                fixed.insert(refinement.bounds.maximum[axis])
+                pinned.append(refinement.bounds.minimum[axis])
+                pinned.append(refinement.bounds.maximum[axis])
             }
-            for value in plan.fixedLines(on: axis) {
-                fixed.insert(value)
-            }
+            pinned.append(contentsOf: plan.fixedLines(on: axis))
 
-            // Coalesce fixed lines that are the same coordinate to within
-            // rounding. Two bodies sharing a face routinely disagree in the
-            // last bit — a substrate's top at 1.575 and the patch's bottom at
-            // 1.575 arrive via different arithmetic — which leaves a
-            // zero-width interval between them. Uniform fill shrugged that
-            // off; a geometric ramp seeded from a 1e-16 "cell" does not.
+            // Thin metal is meshed on its plane, so every line within its
+            // thickness — its own far face, a port terminal drawn on that face
+            // — moves onto the plane instead of leaving a sliver of a cell.
+            let collapsing = surfaces.filter {
+                $0.normal == axis && $0.thickness.upperBound - $0.thickness.lowerBound > coincident
+            }
+            func onPlane(_ value: Double) -> Double {
+                collapsing.first {
+                    value >= $0.thickness.lowerBound - coincident && value <= $0.thickness.upperBound + coincident
+                }?.plane ?? value
+            }
+            pinned = pinned.map(onPlane)
+            let placed = resolveThirds(thirds, pinned: &pinned, coincident: coincident)
+            let fixed = (pinned + placed.flatMap { [$0.lower, $0.upper] }).map(onPlane)
+
             let withinDomain = fixed.sorted().filter { $0 >= domain.minimum[axis] && $0 <= domain.maximum[axis] }
             var sortedFixed: [Double] = []
             for value in withinDomain {
-                if let last = sortedFixed.last, value - last < minCell * 1e-3 { continue }
+                if let last = sortedFixed.last, value - last < coincident { continue }
                 sortedFixed.append(value)
-            }
-
-            // Docelowy rozmiar komórki w danym punkcie: bazowy, chyba że
-            // punkt leży wewnątrz regionu refinement - wtedy najmniejszy
-            // pasujący target.
-            func targetCellSize(at x: Double) -> Double {
-                var target = baseCell
-                for refinement in plan.refinements {
-                    if x >= refinement.bounds.minimum[axis] && x <= refinement.bounds.maximum[axis] {
-                        target = min(target, refinement.targetCellSize)
-                    }
-                }
-                return max(target, minCell)
             }
 
             // Each interval's own target first, so a fill can see how fine its
             // neighbours are and ramp toward them instead of stepping.
             let intervalCount = max(sortedFixed.count - 1, 0)
             let targets = (0..<intervalCount).map { i in
-                targetCellSize(at: (sortedFixed[i] + sortedFixed[i + 1]) / 2)
+                max(targetCell((sortedFixed[i] + sortedFixed[i + 1]) / 2), plan.minCellSize ?? 0)
             }
+            // A ramp is floored so it never chases a degenerate interval toward
+            // zero — but never above the finest cell a rule asked for.
+            let rampFloor = plan.minCellSize ?? min(baseCell / 10, targets.min() ?? baseCell)
 
             // What a neighbour would *actually* use, which is not its target:
-            // an interval shorter than its target gets one cell the width of
-            // the interval. That is where the fine cells in a board come from
-            // — a 0.4 mm substrate layer pinned between two fixed lines, with
-            // a 3.5 mm target — so grading against targets alone would ramp
-            // toward nothing and leave the step in place.
+            // an interval shorter than its target is one cell as wide as the
+            // interval, and a longer one splits into whole cells no wider than
+            // the target. That is where the fine cells in a board come from, so
+            // grading against targets alone would ramp toward nothing.
             let uniformCell = (0..<intervalCount).map { i -> Double in
                 let length = sortedFixed[i + 1] - sortedFixed[i]
-                let count = max(1, Int((length / targets[i]).rounded()))
-                return length / Double(count)
+                return length / Double(cellCount(length: length, target: targets[i]))
             }
 
             var lines: [Double] = []
@@ -143,7 +281,7 @@ public enum GridMesher {
                     startCell: i > 0 ? uniformCell[i - 1] : uniformCell[i],
                     endCell: i + 1 < intervalCount ? uniformCell[i + 1] : uniformCell[i],
                     growth: growth,
-                    minimum: minCell
+                    minimum: rampFloor
                 ))
             }
             if let last = sortedFixed.last {
@@ -152,14 +290,13 @@ public enum GridMesher {
                 lines = [domain.minimum[axis], domain.maximum[axis]]
             }
 
-            // De-duplikacja i minimalny odstęp, żeby uniknąć zerowych komórek.
             var cleaned: [Double] = []
             for value in lines.sorted() {
-                if let last = cleaned.last, value - last < minCell * 1e-3 { continue }
+                if let last = cleaned.last, value - last < coincident { continue }
                 cleaned.append(value)
             }
             if cleaned.count < 3 {
-                // Operator wymaga min. 3 linii na oś (patrz FDTDSolver.setupGrid).
+                // The operator needs at least three lines per axis.
                 let mid = (cleaned.first ?? 0) + ((cleaned.last ?? 1) - (cleaned.first ?? 0)) / 2
                 cleaned = ([cleaned.first ?? 0, mid, cleaned.last ?? 1]).sorted()
             }
@@ -169,7 +306,145 @@ public enum GridMesher {
         let xLines = axisLines(.x).map(unit.toMeters)
         let yLines = axisLines(.y).map(unit.toMeters)
         let zLines = axisLines(.z).map(unit.toMeters)
-        return Lines(metersLines: [xLines, yLines, zLines])
+        return Lines(metersLines: [xLines, yLines, zLines], baseCellMeters: unit.toMeters(baseCell))
+    }
+
+    /// `body` as a surface, when it is metal the mesh should put on one plane.
+    private static func surface(
+        _ body: ResolvedBody,
+        material: MaterialDefinition?,
+        among bodies: [ResolvedBody],
+        topHertz: Double,
+        coincident: Double,
+        regionCell: (Double, Axis) -> Double
+    ) -> Surface? {
+        guard let material, material.actsAsPerfectElectricConductor(upToHertz: topHertz), body.isAxisAligned else {
+            return nil
+        }
+        switch body.shape {
+        case .sheet(let size, let normal) where size[normal] == 0:
+            let plane = body.position[normal]
+            return Surface(body: body, normal: normal, plane: plane, thickness: plane...plane)
+        case .box, .sheet:
+            break
+        default:
+            return nil
+        }
+
+        let bounds = body.axisAlignedBounds
+        let thin = Axis.allCases.filter { bounds.span(on: $0) < thinFraction * regionCell(bounds.center[$0], $0) }
+        guard thin.count == 1, let normal = thin.first else { return nil }
+
+        // On a face another body shares, the plane lands on a line that is
+        // there anyway; failing that, through the middle of the metal.
+        let low = bounds.minimum[normal], high = bounds.maximum[normal]
+        func isShared(_ face: Double) -> Bool {
+            bodies.contains { other in
+                let otherBounds = other.axisAlignedBounds
+                return other.id != body.id && otherBounds.intersects(bounds)
+                    && (abs(otherBounds.minimum[normal] - face) <= coincident
+                        || abs(otherBounds.maximum[normal] - face) <= coincident)
+            }
+        }
+        let plane = isShared(low) ? low : (isShared(high) ? high : (low + high) / 2)
+        return Surface(body: body, normal: normal, plane: plane, thickness: low...high)
+    }
+
+    /// Where `surface`'s metal can have an edge along `axis`: its own outline
+    /// and each boolean tool's, within the body.
+    private static func edgeCoordinates(of surface: Surface, along axis: Axis, coincident: Double) -> [Double] {
+        let bounds = surface.body.axisAlignedBounds
+        let base = surface.body.baseAxisAlignedBounds
+        var values = [base.minimum[axis], base.maximum[axis]]
+        for tool in surface.body.booleans {
+            values.append(tool.axisAlignedBounds.minimum[axis])
+            values.append(tool.axisAlignedBounds.maximum[axis])
+        }
+        var edges: [Double] = []
+        for value in values.sorted()
+        where value >= bounds.minimum[axis] - coincident && value <= bounds.maximum[axis] + coincident {
+            if let last = edges.last, value - last <= coincident { continue }
+            edges.append(value)
+        }
+        return edges
+    }
+
+    /// Which side of `edge` along `axis` the metal of `surface` lies on — `+1`
+    /// above, `−1` below — or `nil` when it lies on both or neither.
+    ///
+    /// Probed a hair either side of the edge at points spread across the body,
+    /// so a feed line joining one stretch of an outline does not hide the edge
+    /// the rest of that outline still is.
+    private static func metalSide(of surface: Surface, at edge: Double, along axis: Axis, probe: Double) -> Double? {
+        let (first, second) = surface.normal.perpendicular
+        let across = axis == first ? second : first
+        let bounds = surface.body.axisAlignedBounds
+        let samples = 9
+        var above = 0, below = 0
+        for k in 0..<samples {
+            var point = Vec3.zero
+            point[surface.normal] = surface.plane
+            point[across] = bounds.minimum[across] + bounds.span(on: across) * (Double(k) + 0.5) / Double(samples)
+            point[axis] = edge + probe
+            let metalAbove = ShapeContainment.contains(surface.body, worldPoint: point)
+            point[axis] = edge - probe
+            let metalBelow = ShapeContainment.contains(surface.body, worldPoint: point)
+            if metalAbove && !metalBelow { above += 1 }
+            if metalBelow && !metalAbove { below += 1 }
+        }
+        if above > 0 && below == 0 { return 1 }
+        if below > 0 && above == 0 { return -1 }
+        return nil
+    }
+
+    /// The thirds-rule edges that keep their pair of lines.
+    ///
+    /// An edge falls back to a single line on itself, added to `pinned`, when
+    /// its cell would be crowded: by a line something else needs within half a
+    /// cell of it — a substrate ending where its ground plane does — or by
+    /// another edge's cell. A thirds cell beside a sliver is a worse step than
+    /// the edge error it exists to remove.
+    private static func resolveThirds(
+        _ candidates: [ThirdsEdge],
+        pinned: inout [Double],
+        coincident: Double
+    ) -> [ThirdsEdge] {
+        // One pair per edge, however many bodies share it, at the finest cell.
+        var placed: [ThirdsEdge] = []
+        for candidate in candidates {
+            if let index = placed.firstIndex(where: {
+                abs($0.edge - candidate.edge) <= coincident && $0.metalSide == candidate.metalSide
+            }) {
+                if candidate.cell < placed[index].cell { placed[index] = candidate }
+            } else {
+                placed.append(candidate)
+            }
+        }
+
+        func reach(_ edge: ThirdsEdge) -> ClosedRange<Double> {
+            (edge.lower - edge.cell / 2)...(edge.upper + edge.cell / 2)
+        }
+
+        var settled = false
+        while !settled {
+            settled = true
+            for (index, edge) in placed.enumerated() {
+                let zone = reach(edge)
+                let crowdedByLine = pinned.contains { value in
+                    value > zone.lowerBound + coincident && value < zone.upperBound - coincident
+                        && abs(value - edge.lower) > coincident && abs(value - edge.upper) > coincident
+                }
+                let crowdedByEdge = placed.indices.contains { other in
+                    other != index && reach(placed[other]).overlaps(zone)
+                }
+                guard crowdedByLine || crowdedByEdge else { continue }
+                pinned.append(edge.edge)
+                placed.remove(at: index)
+                settled = false
+                break
+            }
+        }
+        return placed
     }
 
     /// Fills `[a, b)` with lines that reach `target` in the middle while
@@ -217,7 +492,10 @@ public enum GridMesher {
     }
 
     /// Cell sizes spanning `length`: a geometric ramp up from each end's
-    /// neighbour, `target` across the middle, normalised to fit exactly.
+    /// neighbour, `target` across the middle, normalised to fit exactly — and
+    /// none wider than `target`. Rounding the middle to the nearest count used
+    /// to let a span of 1.4 targets become a single cell 40 % wider than the
+    /// mesh was asked for.
     static func gradedCellSizes(
         length: Double,
         target: Double,
@@ -230,7 +508,7 @@ public enum GridMesher {
         guard length > 0, target > 0 else { return [] }
 
         func uniform() -> [Double] {
-            let count = min(max(1, Int((length / target).rounded())), maxReasonableCells)
+            let count = min(cellCount(length: length, target: target), maxReasonableCells)
             return Array(repeating: length / Double(count), count: count)
         }
 
@@ -250,8 +528,8 @@ public enum GridMesher {
             return sizes
         }
 
-        // Floored at `minCellSize`: a ramp is only ever meant to bridge two
-        // real cell sizes, never to chase a degenerate one down toward zero.
+        // Floored at `minimum`: a ramp is only ever meant to bridge two real
+        // cell sizes, never to chase a degenerate one down toward zero.
         let floor = Swift.max(minimum, 0)
         var head = ramp(from: Swift.max(Swift.min(startCell, target), floor))
         var tail = Array(ramp(from: Swift.max(Swift.min(endCell, target), floor)).reversed())
@@ -266,8 +544,22 @@ public enum GridMesher {
             }
         }
 
-        let remaining = length - head.reduce(0, +) - tail.reduce(0, +)
-        let middle = remaining > 0 ? max(Int((remaining / target).rounded()), 0) : 0
+        // As few middle cells as keep every cell within the target once the
+        // sizes are stretched to span the interval. Stretching ramp cells that
+        // fall short of the target is harmless; a whole extra cell for a sliver
+        // of remainder would split a one-cell interval — the thirds rule's edge
+        // cell among them — in two.
+        let ramps = head + tail
+        let rampLength = ramps.reduce(0, +)
+        let remaining = length - rampLength
+        func fits(_ count: Int) -> Bool {
+            let total = rampLength + Double(count) * target
+            guard total > 0 else { return false }
+            let widest = count > 0 ? target : (ramps.max() ?? 0)
+            return widest * length / total <= target * (1 + 1e-9)
+        }
+        let fewest = remaining > 0 ? min(Int((remaining / target).rounded(.down)), maxReasonableCells) : 0
+        let middle = fits(fewest) ? fewest : fewest + 1
         let sizes = head + Array(repeating: target, count: middle) + tail
         if sizes.isEmpty { return uniform() }
         if sizes.count > maxReasonableCells { return uniform() }
@@ -279,28 +571,40 @@ public enum GridMesher {
         guard total > 0 else { return uniform() }
         return sizes.map { $0 * length / total }
     }
+
+    /// How many cells fill `length` with none wider than `target`.
+    static func cellCount(length: Double, target: Double) -> Int {
+        guard length > 0, target > 0 else { return 1 }
+        // A hair under one, so a span that is a whole number of targets, give
+        // or take rounding, is not handed an extra cell.
+        return max(1, Int((length / target * (1 - 1e-9)).rounded(.up)))
+    }
 }
 
 // MARK: - 2. MaterialProvider: ResolvedBody[] -> eps/kappa/mue/sigma lookup
 
-/// Implementacja `MaterialProvider` z FDTDSolver.swift oparta o
-/// zrezolwowane bryły CAD. Reguła nakładania jest identyczna jak w
-/// `SolverExportEncoder`: ciała są sprawdzane w kolejności malejącego
-/// priorytetu, pierwsze trafienie wygrywa.
+/// `MaterialProvider` over the resolved CAD bodies. Overlap follows the same
+/// rule as `SolverExportEncoder`: bodies are tried in descending priority and
+/// the first one containing a point owns it.
 public final class CADMaterialProvider: MaterialProvider {
 
     private struct Entry {
         let body: ResolvedBody
         let material: MaterialDefinition
+        /// Represented on the grid as a perfect electric conductor: decided at
+        /// each edge's midpoint and left out of the volume averaging.
+        let isConductor: Bool
     }
 
-    private let entries: [Entry] // posortowane malejąco po priorytecie
+    private let entries: [Entry] // highest priority first
+    /// The conductors' bounding boxes, which answer "not metal" for nearly
+    /// every edge in a model without testing a single shape.
+    private let conductorBounds: [BodyBounds]
     private let unit: LengthUnit
 
-    /// Aproksymacja PEC: bardzo duża przewodność zamiast idealnego zwarcia.
-    /// Wystarczające dla stabilności jawnego FDTD przy typowym kroku czasowym;
-    /// dla ściśle "twardego" PEC lepiej docelowo zerować E na granicy w
-    /// applyElectricBC-podobny sposób.
+    /// Conductivity `material` reports for a body with no constitutive
+    /// parameters — PEC or PMC — for callers asking whether a point conducts.
+    /// The solver itself decides perfect conductors at edge midpoints.
     public var pecConductivitySPerM: Double = 1e7
 
     public var backgroundEpsR: Double = 1.0
@@ -309,47 +613,71 @@ public final class CADMaterialProvider: MaterialProvider {
     public var backgroundSigma: Double = 0.0
     public var backgroundDensity: Double = 0.0
 
-    public init(bodies: [ResolvedBody], materials: [MaterialDefinition], unit: LengthUnit) {
+    /// `maximumHertz` decides which finite conductors — copper, aluminium — are
+    /// treated as perfect, by their loss tangent at the top of the band.
+    /// Without it, only PEC itself is.
+    public init(
+        bodies: [ResolvedBody],
+        materials: [MaterialDefinition],
+        unit: LengthUnit,
+        maximumHertz: Double = .infinity
+    ) {
         let byID = Dictionary(uniqueKeysWithValues: materials.map { ($0.id, $0) })
-        self.entries = bodies
+        let entries = bodies
             .filter(\.isVisible)
-            .compactMap { body in
+            .compactMap { body -> Entry? in
                 guard let material = byID[body.materialID] else { return nil }
-                return Entry(body: body, material: material)
+                return Entry(
+                    body: body,
+                    material: material,
+                    isConductor: material.actsAsPerfectElectricConductor(upToHertz: maximumHertz)
+                )
             }
             .sorted { lhs, rhs in
                 if lhs.body.priority != rhs.body.priority { return lhs.body.priority > rhs.body.priority }
                 return lhs.body.orderIndex > rhs.body.orderIndex
             }
+        self.entries = entries
+        self.conductorBounds = entries.filter(\.isConductor).map(\.body.axisAlignedBounds)
         self.unit = unit
     }
 
     public func material(direction ny: Int, coords: (Double, Double, Double), matType: Int) -> Double {
-        // coords przychodzą w metrach (Operator pracuje po setupGrid w
-        // metrach, patrz gridDeltaUnit: 1.0 w SimulationRunner). Bryły w
-        // ResolvedModel są w jednostkach projektu, więc konwertujemy tu.
-        let pointInProjectUnits = Vec3(
-            x: unit.fromMeters(coords.0),
-            y: unit.fromMeters(coords.1),
-            z: unit.fromMeters(coords.2)
-        )
-
-        guard let hit = entries.first(where: { contains($0.body, point: pointInProjectUnits) }) else {
+        let point = projectPoint(coords)
+        guard let hit = entries.first(where: { contains($0.body, point: point) }) else {
             return backgroundValue(matType: matType)
         }
+        return value(of: hit.material, matType: matType)
+    }
 
-        let material = hit.material
-        if !material.kind.usesConstitutiveParameters {
-            // Metal (PEC) lub inny przewodnik bez jawnych parametrów.
+    public func isPerfectConductor(at coords: (Double, Double, Double)) -> Bool {
+        let point = projectPoint(coords)
+        guard conductorBounds.contains(where: { $0.contains(point) }) else { return false }
+        return entries.first(where: { contains($0.body, point: point) })?.isConductor ?? false
+    }
+
+    public func materialExcludingConductors(
+        direction ny: Int,
+        coords: (Double, Double, Double),
+        matType: Int
+    ) -> Double {
+        let point = projectPoint(coords)
+        guard let hit = entries.first(where: { !$0.isConductor && contains($0.body, point: point) }) else {
+            return backgroundValue(matType: matType)
+        }
+        return value(of: hit.material, matType: matType)
+    }
+
+    private func value(of material: MaterialDefinition, matType: Int) -> Double {
+        guard material.kind.usesConstitutiveParameters else {
+            // PEC or PMC: no ε, µ or σ of its own.
             switch matType {
             case 0: return 1.0
             case 1: return pecConductivitySPerM
             case 2: return 1.0
-            case 3: return 0.0
             default: return 0.0
             }
         }
-
         switch matType {
         case 0: return material.epsilonR
         case 1: return material.electricConductivity
@@ -357,6 +685,11 @@ public final class CADMaterialProvider: MaterialProvider {
         case 3: return material.magneticConductivity
         default: return backgroundDensity
         }
+    }
+
+    /// Operator coordinates arrive in metres; bodies are in project units.
+    private func projectPoint(_ coords: (Double, Double, Double)) -> Vec3 {
+        Vec3(x: unit.fromMeters(coords.0), y: unit.fromMeters(coords.1), z: unit.fromMeters(coords.2))
     }
 
     private func backgroundValue(matType: Int) -> Double {
@@ -369,9 +702,6 @@ public final class CADMaterialProvider: MaterialProvider {
         }
     }
 
-    /// Test punktu względem bryły w jej lokalnym układzie (odwraca
-    /// translację/rotację/skalę), z dokładnym testem kształtu zamiast tylko
-    /// axisAlignedBounds - istotne dla obróconych brył.
     /// Point-in-body, delegated to `ShapeContainment` so the solver and the
     /// viewport can never disagree about what the model is — including a
     /// body's boolean history, which is applied there analytically rather
@@ -1671,7 +2001,12 @@ public final class SimulationRunner: ObservableObject {
             throw RunnerError.noDomain
         }
 
-        let materialProvider = CADMaterialProvider(bodies: resolved.bodies, materials: document.state.materials, unit: unit)
+        let materialProvider = CADMaterialProvider(
+            bodies: resolved.bodies,
+            materials: document.state.materials,
+            unit: unit,
+            maximumHertz: setup.frequency.maximumHertz
+        )
 
         // Catch the degenerate "port feeding nothing" setup before spending
         // minutes on a run: if there's no conductor for the resistor to load
@@ -1876,6 +2211,18 @@ public final class SimulationRunner: ObservableObject {
             return UInt((seconds / dT).rounded(.up))
         }
         let usesDecayCriterion = decayTargetDb < 0 && excitationSteps != nil
+        // The stop test compares the largest energy over at least a period of
+        // the lowest frequency, never one sample: a mode trading energy between
+        // E and H, or two modes beating, can dip for a moment, and a test that
+        // fires in that moment truncates the ring-down the spectrum is
+        // computed from.
+        let decayWindowSteps: UInt = {
+            let shortest = 3 * chunk
+            guard dT > 0, frequency.minimumHertz > 0 else { return shortest }
+            let period = (1 / (frequency.minimumHertz * dT)).rounded(.up)
+            guard period.isFinite, period < Double(UInt32.max) else { return shortest }
+            return Swift.max(shortest, UInt(period))
+        }()
         let excitedPort = resolved.simulation.ports.first(where: \.isExcited)!
         let excitedPortName = excitedPort.name
         let impedanceOhm = excitedPort.impedanceOhm
@@ -1897,6 +2244,7 @@ public final class SimulationRunner: ObservableObject {
             var done: UInt = 0
             var stopped = false
             var peakEnergy = 0.0
+            var recentEnergy: [(step: UInt, energy: Double)] = []
             var latestDecayDb: Double?
             var convergedAtStep: UInt?
             var reportedProgress = 0.0
@@ -1911,11 +2259,14 @@ public final class SimulationRunner: ObservableObject {
                 if usesDecayCriterion {
                     let energy = engine.calcEnergy()
                     peakEnergy = Swift.max(peakEnergy, energy)
-                    if peakEnergy > 0, energy > 0 {
+                    recentEnergy.append((step: done, energy: energy))
+                    recentEnergy.removeAll { $0.step + decayWindowSteps <= done }
+                    let envelope = recentEnergy.map(\.energy).max() ?? energy
+                    if peakEnergy > 0, envelope > 0 {
                         // Energy is power-like, so 10·log10 — the same
                         // convention openEMS prints and the same one the
                         // Energy decay setting is written in.
-                        let db = 10 * log10(energy / peakEnergy)
+                        let db = 10 * log10(envelope / peakEnergy)
                         latestDecayDb = db
                         decayFraction = Swift.min(Swift.max(db / decayTargetDb, 0), 1)
 

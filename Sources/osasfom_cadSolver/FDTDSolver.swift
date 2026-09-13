@@ -482,33 +482,49 @@ public final class Engine {
         }
     }
 
-    /// Total field energy left in the domain, as an unnormalised proxy.
+    /// Electromagnetic energy stored in the grid, joules: ½CV² over every E
+    /// edge plus ½LI² over every H edge inside the domain.
     ///
-    /// Port of openEMS's `CalcFastEnergy`. The sum is
-    /// `Σ volt² + Σ curr²` over every edge and every direction — *not* the
-    /// physical `½∫(ε|E|² + µ|H|²)dV`, because the per-edge C and L that
-    /// would weight it are scratch buffers `calcECOperator()` releases once
-    /// the update coefficients exist.
+    /// C and L are scratch buffers `calcECOperator()` releases, but the update
+    /// coefficients still carry them. With loss folded in, vv = (1 − x)/(1 + x)
+    /// and vi = (Δt/C)/(1 + x), so C = Δt·(1 + vv)/(2·vi) exactly — and L the
+    /// same way from ii and iv. A perfect-conductor edge has vi = 0 and holds
+    /// nothing. No extra memory.
     ///
-    /// That is fine for what this is used for, and only for that: the end
-    /// criterion compares energy against the **peak of this same quantity**,
-    /// so any weighting that does not change over the run cancels in the
-    /// ratio. It is a decay monitor, not a measurement — do not report it as
-    /// joules, and do not compare it between two different meshes.
+    /// This used to be Σvolt² + Σcurr², unweighted: 99.999 % electric, since
+    /// volt/curr ≈ η, blind to εr, and in a resonator swinging to nearly zero
+    /// twice a period as the energy moved into H — so a decay test sampling it
+    /// at an arbitrary phase could fire on a trough. E and H are still half a
+    /// step apart, which leaves a ripple of about ωΔt/2.
     public func calcEnergy() -> Double {
+        let (nx, ny, nz) = numLines
         var total = 0.0
-        for n in 0..<3 {
-            for x in 0..<numLines.0 {
-                for y in 0..<numLines.1 {
-                    for z in 0..<numLines.2 {
-                        let v = volt.get(n, x, y, z)
-                        let i = curr.get(n, x, y, z)
-                        total += v * v + i * i
+        for x in 0..<nx {
+            for y in 0..<ny {
+                for z in 0..<nz {
+                    for n in 0..<3 {
+                        let vi = op.getVI(n, x, y, z)
+                        if vi > 0 {
+                            let v = volt.get(n, x, y, z)
+                            total += (1 + op.getVV(n, x, y, z)) * v * v / vi
+                        }
+                        // H_n sits half a cell along both other axes, so on
+                        // either one's last line it lies outside the domain:
+                        // zero, or a magnetic wall's image, and not ours.
+                        let along = n == 0 ? y : (n == 1 ? z : x)
+                        let across = n == 0 ? z : (n == 1 ? x : y)
+                        let alongLast = n == 0 ? ny - 1 : (n == 1 ? nz - 1 : nx - 1)
+                        let acrossLast = n == 0 ? nz - 1 : (n == 1 ? nx - 1 : ny - 1)
+                        let iv = op.getIV(n, x, y, z)
+                        if iv > 0, along < alongLast, across < acrossLast {
+                            let i = curr.get(n, x, y, z)
+                            total += (1 + op.getII(n, x, y, z)) * i * i / iv
+                        }
                     }
                 }
             }
         }
-        return total
+        return total * op.dT / 4
     }
 
     public func nextInterval(currSpeed: Float) {
@@ -526,12 +542,36 @@ public protocol MaterialProvider: AnyObject {
     /// epsR, kappa, mueR, sigma, density at Cartesian-ish coord for direction ny (0=eps,1=kappa,2=mue,3=sigma,4=density handled via matType)
     func material(direction ny: Int, coords: (Double, Double, Double), matType: Int) -> Double
 
+    /// Whether `coords` lies in a conductor the grid represents as perfect.
+    ///
+    /// Asked at each E edge's midpoint: an edge is perfect conductor exactly
+    /// when its midpoint is, which is how openEMS decides metal.
+    func isPerfectConductor(at coords: (Double, Double, Double)) -> Bool
+
+    /// `material` as the volume averaging should see it: such conductors are
+    /// left out, so an edge beside one sees what surrounds the metal.
+    ///
+    /// A conductor's σ averaged in like any other material used to make each
+    /// edge it touched a quarter-cell conductive — enough to pass the threshold
+    /// that turns an edge into perfect conductor — so metal reached a quarter
+    /// cell past its surface wherever that surface missed a grid line.
+    func materialExcludingConductors(direction ny: Int, coords: (Double, Double, Double), matType: Int) -> Double
+
     /// Background (free-space or user-set) material fallback values
     var backgroundEpsR: Double { get }
     var backgroundMueR: Double { get }
     var backgroundKappa: Double { get }
     var backgroundSigma: Double { get }
     var backgroundDensity: Double { get }
+}
+
+public extension MaterialProvider {
+    /// No perfect conductors: metal, if any, is left to its conductivity.
+    func isPerfectConductor(at coords: (Double, Double, Double)) -> Bool { false }
+
+    func materialExcludingConductors(direction ny: Int, coords: (Double, Double, Double), matType: Int) -> Double {
+        material(direction: ny, coords: coords, matType: matType)
+    }
 }
 
 // MARK: - Operator  (port of operator.h / operator.cpp core)
@@ -890,9 +930,11 @@ public final class Operator {
         }
     }
 
+    /// The material the averaging sees at a point. Perfect conductors are not
+    /// part of it: `calcPEC` decides those at each edge's midpoint.
     private func material(_ direction: Int, _ coords: (Double, Double, Double), _ matType: Int) -> Double {
         if let mp = materialProvider {
-            return mp.material(direction: direction, coords: coords, matType: matType)
+            return mp.materialExcludingConductors(direction: direction, coords: coords, matType: matType)
         }
         switch matType {
         case 0: return backgroundEpsR
@@ -1146,18 +1188,22 @@ public final class Operator {
     /// Port of `Operator::CalcPEC()` — zero the voltage operator on edges
     /// inside metal.
     ///
-    /// openEMS finds these by asking CSX for a METAL property at the edge.
-    /// This model has no separate metal property; it expresses metal as a
-    /// conductivity, so the same edges are identified numerically, by the
-    /// point at which the update can no longer represent the loss.
+    /// Metal is decided the way openEMS decides it: an edge is perfect
+    /// conductor when its midpoint lies in one (see `edgeLiesInConductor`).
+    /// Conductors used to be found numerically instead, by averaging σ over
+    /// each edge's four quarter-cells and zeroing the edge once the loss passed
+    /// what the update can represent. One quarter of metal was enough, so metal
+    /// reached up to a quarter of a cell past any surface that missed a line —
+    /// rotated or imported bodies, curved faces, and every face with snapping
+    /// off.
     ///
-    /// Without this pass a copper or PEC edge got `vv = -0.999999` instead of
-    /// `0`: the field inverted and persisted rather than being annihilated,
-    /// making every conductor in the model a spurious resonator and shifting
-    /// resonant frequencies well outside the mesh error.
+    /// That threshold still stands for everything else: a material so lossy
+    /// that `vv` would go negative is no longer a dielectric the update can
+    /// step, and perfect conductor is its only valid limit.
     @discardableResult
     public func calcPEC() -> Int {
         var count = 0
+        let provider = materialProvider
         for n in 0..<3 {
             for x in 0..<numLines.0 {
                 for y in 0..<numLines.1 {
@@ -1165,9 +1211,10 @@ public final class Operator {
                         let pos = (x, y, z)
                         let i = flatIndex(pos)
                         let C = EC_C[n][i]
-                        guard C > 0 else { continue }
                         let G = EC_Gmaterial[n][i]
-                        guard G > 0, dT * G / (2 * C) >= Self.pecLossThreshold else { continue }
+                        let isTooLossy = C > 0 && G > 0 && dT * G / (2 * C) >= Self.pecLossThreshold
+                        let isConductor = provider.map { edgeLiesInConductor($0, direction: n, pos: pos) } ?? false
+                        guard isTooLossy || isConductor else { continue }
                         vv.set(n, pos, 0)
                         vi.set(n, pos, 0)
                         count += 1
@@ -1189,6 +1236,57 @@ public final class Operator {
 
         pecEdgeCount = count
         return count
+    }
+
+    /// Whether the E edge `(n, pos)` lies in a perfect conductor: its midpoint
+    /// does.
+    ///
+    /// A midpoint exactly on a conductor's surface belongs to it. Containment
+    /// already counts an analytic body's own boundary, but not where a
+    /// higher-priority body shares the face — a substrate lying on its ground —
+    /// nor the rim a Subtract step cuts, nor an imported mesh's surface, where
+    /// a ray test can fall either way. So a hair to either side across the
+    /// edge is asked too: a thousandth of the neighbouring cell, which cannot
+    /// reach anything a line away.
+    private func edgeLiesInConductor(_ provider: MaterialProvider, direction n: Int, pos: (Int, Int, Int)) -> Bool {
+        let index = component(pos, n)
+        guard index + 1 < numLinesFor(n) else { return false }
+        let nP = (n + 1) % 3, nPP = (n + 2) % 3
+
+        func place(_ point: inout (Double, Double, Double), _ axis: Int, _ value: Double) {
+            switch axis {
+            case 0: point.0 = value
+            case 1: point.1 = value
+            default: point.2 = value
+            }
+        }
+        var midpoint = (0.0, 0.0, 0.0)
+        place(&midpoint, n, (discLines[n][index] + discLines[n][index + 1]) / 2 * gridDelta)
+        place(&midpoint, nP, discLines[nP][component(pos, nP)] * gridDelta)
+        place(&midpoint, nPP, discLines[nPP][component(pos, nPP)] * gridDelta)
+        if provider.isPerfectConductor(at: midpoint) { return true }
+
+        for axis in [nP, nPP] {
+            let line = component(pos, axis)
+            let hair = closureOffset(axis, line) * gridDelta
+            guard hair > 0 else { continue }
+            let centre = discLines[axis][line] * gridDelta
+            for offset in [-hair, hair] {
+                var probe = midpoint
+                place(&probe, axis, centre + offset)
+                if provider.isPerfectConductor(at: probe) { return true }
+            }
+        }
+        return false
+    }
+
+    /// A thousandth of the narrower cell beside line `index` of `axis`.
+    private func closureOffset(_ axis: Int, _ index: Int) -> Double {
+        let lines = discLines[axis]
+        let below = index > 0 ? lines[index] - lines[index - 1] : Double.infinity
+        let above = index + 1 < lines.count ? lines[index + 1] - lines[index] : Double.infinity
+        let narrower = min(below, above)
+        return narrower.isFinite ? narrower * 1e-3 : 0
     }
 
     // MARK: Timestep (Rennings dissertation, variant 1 / 3 — CalcTimestep_Var1)

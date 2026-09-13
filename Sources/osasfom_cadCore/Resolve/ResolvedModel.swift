@@ -175,13 +175,18 @@ public struct ResolvedModel: Sendable {
     public let failedBodyIDs: Set<UUID>
     public let simulation: ResolvedSimulation
     public let diagnostics: [Diagnostic]
+    /// The project's material library, so what a body is made of — metal to
+    /// mesh as a surface, dielectric to resolve — can be read from the
+    /// resolved model alone.
+    public let materials: [MaterialDefinition]
 
     public init(
         variables: ResolvedVariables,
         bodies: [ResolvedBody],
         failedBodyIDs: Set<UUID>,
         simulation: ResolvedSimulation,
-        diagnostics: [Diagnostic]
+        diagnostics: [Diagnostic],
+        materials: [MaterialDefinition] = []
     ) {
         self.variables = variables
         self.bodies = bodies
@@ -189,6 +194,7 @@ public struct ResolvedModel: Sendable {
         self.failedBodyIDs = failedBodyIDs
         self.simulation = simulation
         self.diagnostics = diagnostics
+        self.materials = materials
     }
 
     public static let empty = ResolvedModel(

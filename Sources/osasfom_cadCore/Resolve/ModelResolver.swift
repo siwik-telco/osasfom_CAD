@@ -71,7 +71,8 @@ public enum ModelResolver {
             bodies: bodies,
             failedBodyIDs: failedBodyIDs,
             simulation: simulationOutcome.simulation,
-            diagnostics: diagnostics
+            diagnostics: diagnostics,
+            materials: state.materials
         )
     }
 

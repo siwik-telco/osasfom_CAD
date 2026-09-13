@@ -125,7 +125,8 @@ final class AbsorbingBoundaryClearanceTests: XCTestCase {
     /// The padding the refusal asks for has to be enough the first time.
     func testThePaddingTheRefusalAsksForClearsTheLayer() throws {
         let (tight, _) = try clearance(dipole(domain: padded(62)))
-        let required = try XCTUnwrap(tight.overlaps.map(tight.requiredPadding(for:)).max())
+        XCTAssertFalse(tight.overlaps.isEmpty)
+        let required = tight.requiredPadding
 
         let (enough, _) = try clearance(dipole(domain: padded(required.rounded(.up))))
         XCTAssertTrue(enough.overlaps.isEmpty, enough.overlapDescription ?? "")
@@ -160,16 +161,16 @@ final class AbsorbingBoundaryClearanceTests: XCTestCase {
     /// The clearance is the grid's: padding less the thickness of eight cells
     /// as meshed, not an estimate from the target cell size.
     func testClearanceIsMeasuredOnTheGridTheRunUses() throws {
-        let (report, lines) = try clearance(cube(padding: 150))
+        let (report, lines) = try clearance(cube(padding: 140))
         XCTAssertTrue(report.overlaps.isEmpty, report.overlapDescription ?? "")
-        XCTAssertEqual(Set(report.tooClose.map(\.face)), everyFace, "eight 15 mm cells leave 30 mm, under λ/8")
+        XCTAssertEqual(Set(report.tooClose.map(\.face)), everyFace, "eight 14 mm cells leave about 27 mm, under λ/8")
         XCTAssertEqual(report.recommendedClearance, 299.792458 / 8, accuracy: 1e-9, "λ/8 at 1 GHz, in mm")
 
         let x = lines.metersLines[0].map { $0 * 1000 }
         let xMin = try XCTUnwrap(report.tooClose.first { $0.face == .init(axis: .x, isUpper: false) })
         XCTAssertEqual(xMin.bodyName, "Cube")
         XCTAssertEqual(xMin.layerThickness, x[8] - x[0], accuracy: 1e-9)
-        XCTAssertEqual(xMin.distanceFromFace, 150, accuracy: 1e-9)
+        XCTAssertEqual(xMin.distanceFromFace, 140, accuracy: 1e-9)
         XCTAssertGreaterThan(xMin.clearance, 0)
         XCTAssertLessThan(xMin.clearance, report.recommendedClearance)
         XCTAssertNotNil(report.warning)

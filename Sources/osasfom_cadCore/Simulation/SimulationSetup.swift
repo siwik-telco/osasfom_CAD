@@ -236,7 +236,22 @@ public struct MeshSettings: Codable, Hashable, Sendable, ExpressionWalkable {
     /// Largest allowed ratio between neighbouring cell sizes.
     public var maxGrowthRatio: Double
     /// Force grid lines at body faces, so material boundaries land on cell edges.
+    /// The in-plane edges of metal sheets follow `thirdsRuleOnMetalEdges`.
     public var snapToBodyEdges: Bool
+    /// Mesh the in-plane edges of metal sheets by the thirds rule: a line a
+    /// third of a cell inside the metal and one two thirds outside, rather
+    /// than one on the edge. The field at a metal edge is singular, and an
+    /// edge sitting on a line acts about a third of a cell wider than drawn —
+    /// enough to pull a patch's resonance down by a few percent.
+    public var thirdsRuleOnMetalEdges: Bool
+    /// At least this many cells across a dielectric body's thickness, so a
+    /// substrate thinner than a cell still resolves its fringing field.
+    public var minimumCellsPerLayer: Int
+    /// At least this many cells across a metal sheet's width, and across any
+    /// strip or slot a boolean step adds to or cuts from one.
+    public var minimumCellsPerMetalFeature: Int
+    /// At least this many cells across a lumped port's gap.
+    public var minimumCellsPerFeedGap: Int
     /// User-pinned grid lines, project units.
     public var fixedLinesX: [Expression]
     public var fixedLinesY: [Expression]
@@ -249,6 +264,10 @@ public struct MeshSettings: Codable, Hashable, Sendable, ExpressionWalkable {
         minCellSize: Expression = .unset,
         maxGrowthRatio: Double = 1.4,
         snapToBodyEdges: Bool = true,
+        thirdsRuleOnMetalEdges: Bool = true,
+        minimumCellsPerLayer: Int = 4,
+        minimumCellsPerMetalFeature: Int = 3,
+        minimumCellsPerFeedGap: Int = 2,
         fixedLinesX: [Expression] = [],
         fixedLinesY: [Expression] = [],
         fixedLinesZ: [Expression] = [],
@@ -259,10 +278,44 @@ public struct MeshSettings: Codable, Hashable, Sendable, ExpressionWalkable {
         self.minCellSize = minCellSize
         self.maxGrowthRatio = maxGrowthRatio
         self.snapToBodyEdges = snapToBodyEdges
+        self.thirdsRuleOnMetalEdges = thirdsRuleOnMetalEdges
+        self.minimumCellsPerLayer = minimumCellsPerLayer
+        self.minimumCellsPerMetalFeature = minimumCellsPerMetalFeature
+        self.minimumCellsPerFeedGap = minimumCellsPerFeedGap
         self.fixedLinesX = fixedLinesX
         self.fixedLinesY = fixedLinesY
         self.fixedLinesZ = fixedLinesZ
         self.refinements = refinements
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case cellsPerWavelength, maxCellSize, minCellSize, maxGrowthRatio, snapToBodyEdges
+        case thirdsRuleOnMetalEdges, minimumCellsPerLayer, minimumCellsPerMetalFeature, minimumCellsPerFeedGap
+        case fixedLinesX, fixedLinesY, fixedLinesZ, refinements
+    }
+
+    /// Hand-written so projects saved before the feature rules existed still
+    /// load — with the rules on, since what they correct was always wrong.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = MeshSettings()
+        cellsPerWavelength = try container.decode(Double.self, forKey: .cellsPerWavelength)
+        maxCellSize = try container.decode(Expression.self, forKey: .maxCellSize)
+        minCellSize = try container.decode(Expression.self, forKey: .minCellSize)
+        maxGrowthRatio = try container.decode(Double.self, forKey: .maxGrowthRatio)
+        snapToBodyEdges = try container.decode(Bool.self, forKey: .snapToBodyEdges)
+        thirdsRuleOnMetalEdges = try container.decodeIfPresent(Bool.self, forKey: .thirdsRuleOnMetalEdges)
+            ?? defaults.thirdsRuleOnMetalEdges
+        minimumCellsPerLayer = try container.decodeIfPresent(Int.self, forKey: .minimumCellsPerLayer)
+            ?? defaults.minimumCellsPerLayer
+        minimumCellsPerMetalFeature = try container.decodeIfPresent(Int.self, forKey: .minimumCellsPerMetalFeature)
+            ?? defaults.minimumCellsPerMetalFeature
+        minimumCellsPerFeedGap = try container.decodeIfPresent(Int.self, forKey: .minimumCellsPerFeedGap)
+            ?? defaults.minimumCellsPerFeedGap
+        fixedLinesX = try container.decode([Expression].self, forKey: .fixedLinesX)
+        fixedLinesY = try container.decode([Expression].self, forKey: .fixedLinesY)
+        fixedLinesZ = try container.decode([Expression].self, forKey: .fixedLinesZ)
+        refinements = try container.decode([MeshRefinement].self, forKey: .refinements)
     }
 
     public func fixedLines(on axis: Axis) -> [Expression] {

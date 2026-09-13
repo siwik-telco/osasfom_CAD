@@ -208,10 +208,11 @@ final class EndCriteriaTests: XCTestCase {
 
     // MARK: - Energy
 
-    /// Energy is only ever used as a ratio against its own peak, but it still
-    /// has to behave like energy: zero in a quiescent domain, positive once
-    /// the fields are excited.
-    func testEnergyIsZeroBeforeExcitationAndPositiveAfter() throws {
+    /// Energy has to be energy: nothing in a quiescent domain, and ½CV² and
+    /// ½LI² for a field on one edge — including edges inside the absorbing
+    /// layer, whose loss is folded into the update coefficients the
+    /// capacitance and inductance are recovered from.
+    func testEnergyIsTheCircuitEnergyOfTheGrid() throws {
         let state = makeState()
         let resolved = ModelResolver.resolve(state)
         let lines = try XCTUnwrap(
@@ -225,12 +226,67 @@ final class EndCriteriaTests: XCTestCase {
             materials: state.materials,
             unit: state.lengthUnit
         )
+        op.absorbingBoundary = AbsorbingBoundarySettings(
+            absorbingFaces: [Bool](repeating: true, count: 6),
+            cellCount: 8,
+            maxElectricLossSPerM: [Double](repeating: 2, count: 6)
+        )
         op.calcECOperator()
 
         let engine = Engine.make(op: op)
         XCTAssertEqual(engine.calcEnergy(), 0, "an unexcited domain holds nothing")
 
+        // Four cells in from the corner: vacuum, inside the absorbing layer.
+        let edge = (4, 4, 4)
+        XCTAssertLessThan(op.getVV(1, 4, 4, 4), 1, "the edge's update carries the layer's loss")
+        XCTAssertLessThan(op.getII(0, 4, 4, 4), 1)
+
+        let capacitance = FDTDConstants.EPS0 * op.getEdgeArea(1, edge) / op.getEdgeLength(1, edge)
         engine.setVolt(1, 4, 4, 4, 2.0)
-        XCTAssertEqual(engine.calcEnergy(), 4.0, accuracy: 1e-12, "sum of squares over the field arrays")
+        let electric = 0.5 * capacitance * 4
+        XCTAssertEqual(engine.calcEnergy(), electric, accuracy: 1e-9 * electric)
+
+        let inductance = FDTDConstants.MUE0 * op.getEdgeArea(0, edge, dualMesh: true)
+            / op.getEdgeLength(0, edge, dualMesh: true)
+        engine.setCurr(0, 4, 4, 4, 3.0)
+        let magnetic = 0.5 * inductance * 9
+        XCTAssertEqual(engine.calcEnergy(), electric + magnetic, accuracy: 1e-9 * (electric + magnetic))
+    }
+
+    /// A lossless cavity holds its energy. The unweighted sum this replaced
+    /// fell to almost nothing twice a period as the mode's energy moved from
+    /// E into H, and a decay test sampling it could fire in that moment. What
+    /// is left is the ripple of E and H being half a step apart, about ωΔt/2.
+    func testEnergyOfALosslessCavityHoldsSteadyThroughEachPeriod() {
+        // 40 × 10 × 28 mm of PEC on 2 mm cells, started in its TE101 field:
+        // 6.5 GHz, about 46 steps a period.
+        let a = 0.040, b = 0.010, d = 0.028, cell = 0.002
+        func lines(_ length: Double) -> [Double] {
+            (0...Int((length / cell).rounded())).map { Double($0) * cell }
+        }
+        let x = lines(a), y = lines(b), z = lines(d)
+        let op = Operator()
+        op.setupGrid(discLines: [x, y, z], gridDeltaUnit: 1)
+        op.calcECOperator()
+        op.applyElectricBC([Bool](repeating: true, count: 6))
+
+        let engine = Engine.make(op: op)
+        for i in x.indices {
+            for k in z.indices {
+                let field = sin(.pi * x[i] / a) * sin(.pi * z[k] / d)
+                for j in 0..<(y.count - 1) {
+                    engine.setVolt(1, i, j, k, field * cell)
+                }
+            }
+        }
+
+        var energies: [Double] = []
+        for _ in 0..<120 {
+            engine.iterateTS(1)
+            energies.append(engine.calcEnergy())
+        }
+        let lowest = energies.min() ?? 0, highest = energies.max() ?? 1
+        XCTAssertGreaterThan(highest, 0)
+        XCTAssertGreaterThan(lowest / highest, 0.8, "stored energy must not swing with the mode's phase")
     }
 }

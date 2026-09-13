@@ -309,11 +309,25 @@ Ports may be excited or passive; passive ports are still recorded.
 
 A non-uniform Yee grid built from:
 
-- **Cells per wavelength** at the highest frequency in the densest material
+- **Cells per wavelength** at the highest frequency in the densest material.
+  No cell is wider: a span is split into whole cells at or below the target,
+  never rounded up to wider ones
 - **Max / min cell size** overrides
 - **Snap to body faces** — grid lines pinned to every body and boolean-tool
   face, so a cut lands where the numbers say
-- **Fixed lines** per axis, for resolving a thin layer
+- **Thirds rule** on the in-plane edges of metal sheets — a line a third of a
+  cell inside the metal and one two thirds outside, rather than one on the
+  edge, where the singular edge field makes metal act about a third of a cell
+  wider than drawn. An edge falls back to a line on itself where another line
+  would crowd its cell, such as a substrate ending where its ground does
+- **Minimum cells per feature** — at least 4 across a dielectric layer, 3
+  across a metal sheet or a strip or slot in one, and 2 across a lumped port's
+  gap, each configurable. A feature thinner than a tenth of its cell is left
+  alone, since resolving it would only shrink the time step
+- **Thin metal as a surface** — metal thinner than a tenth of its cell, such
+  as 35 µm copper drawn as a box, is meshed on a single plane instead of
+  forcing cells as thin as the copper
+- **Fixed lines** per axis
 - **Refinement regions** with their own target cell size
 - **Max growth ratio** — cell size ramps geometrically between regions instead
   of stepping, which is what the Yee coefficients are least forgiving of
@@ -327,10 +341,12 @@ and the residual energy in dB.
 
 A run ends on whichever comes first:
 
-- **Energy decay** — residual field energy falls the requested number of dB
+- **Energy decay** — stored field energy falls the requested number of dB
   below its peak. This is the convergence criterion: the S-parameter DFT
   assumes the fields have rung down, and a truncated time series produces
-  spectral leakage.
+  spectral leakage. The energy is the grid's ½CV² + ½LI², and the test takes
+  its largest value over the last period of the lowest frequency, so a
+  momentary dip cannot end the run early.
 - **Maximum time steps** — reported as *not* converged, with the shortfall
   spelled out, because a spectrum from a still-ringing structure looks
   plausible and is not.
@@ -509,10 +525,13 @@ simulated as an electric wall, and the model warns about it.
 *Field monitors are not recorded* — they exist in the model and the exported
 deck, but the solver does not sample them.
 
-*PEC is a large finite conductivity plus a hard-boundary pass.* Edges whose
-material loss exceeds what the update can represent are forced to zero, which
-is the correct limit; zero-thickness sheets of PEC or of a metal (σ/ωε ≥ 10⁵ at
-the top of the band) are imposed directly as a boundary condition.
+*Metal is a boundary condition on grid edges.* An edge is perfect conductor
+when its midpoint lies in PEC or in a metal (σ/ωε ≥ 10⁵ at the top of the
+band), the rule openEMS uses, and metal takes no part in the volume averaging,
+so it never makes the edges beside it conductive. Zero-thickness sheets are
+imposed the same way on the edges in their plane. Any other material too lossy
+for the update to represent is forced to zero, which is the correct limit.
+Finite conductors are therefore lossless: copper and PEC give the same result.
 
 *Numeric transforms quantise to `%.6f`* — a micrometre in a millimetre project
 — because placements round-trip through expression text. This is why

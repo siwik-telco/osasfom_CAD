@@ -330,6 +330,42 @@ struct SimulationInspectorView: View {
                     actionName: "Toggle Mesh Snapping"
                 )
             )
+            Toggle(
+                "Thirds rule at metal sheet edges",
+                isOn: document.simulationStepBinding(
+                    \.mesh.thirdsRuleOnMetalEdges,
+                    actionName: "Toggle Thirds Rule"
+                )
+            )
+            .disabled(!setup.mesh.snapToBodyEdges)
+
+            Stepper(
+                value: document.simulationStepBinding(
+                    \.mesh.minimumCellsPerLayer,
+                    actionName: "Change Layer Cells"
+                ),
+                in: 1...10
+            ) {
+                LabeledContent("Cells across a dielectric layer", value: "\(setup.mesh.minimumCellsPerLayer)")
+            }
+            Stepper(
+                value: document.simulationStepBinding(
+                    \.mesh.minimumCellsPerMetalFeature,
+                    actionName: "Change Metal Feature Cells"
+                ),
+                in: 1...10
+            ) {
+                LabeledContent("Cells across a metal strip or slot", value: "\(setup.mesh.minimumCellsPerMetalFeature)")
+            }
+            Stepper(
+                value: document.simulationStepBinding(
+                    \.mesh.minimumCellsPerFeedGap,
+                    actionName: "Change Feed Gap Cells"
+                ),
+                in: 1...10
+            ) {
+                LabeledContent("Cells across a feed gap", value: "\(setup.mesh.minimumCellsPerFeedGap)")
+            }
 
             let plan = document.resolved.simulation.mesh
             if let limit = plan.wavelengthLimitedCellSize {

@@ -1853,6 +1853,20 @@ public final class SimulationRunner: ObservableObject {
     /// Set when far-field recording was asked for but could not be set up, so
     /// the absence of a pattern is explained rather than just observed.
     @Published public private(set) var farFieldWarning: String?
+    /// One map per recorded surface-field frequency. Empty unless the run had
+    /// surface-field recording switched on.
+    ///
+    /// Held for the session rather than written into the run history: a map
+    /// is one value per cell face per quantity per frequency, tens of
+    /// megabytes on a fine mesh, and the history is JSON kept for fifty runs.
+    /// Re-running is cheaper than carrying that, and unlike the far field a
+    /// surface map is read against the model in front of you rather than
+    /// compared with a run from last week.
+    @Published public private(set) var surfaceFieldMaps: [SurfaceFieldMap] = []
+    /// Set when surface-field recording was asked for but could not be set up
+    /// as requested, so a missing or coarse map is explained rather than just
+    /// observed.
+    @Published public private(set) var surfaceFieldWarning: String?
     /// Things the mesher or the material setup could not honour — a rotated
     /// zero-thickness sheet, one smaller than a cell. Published because these
     /// mean a body is silently absent from the physics, which is exactly the
@@ -2167,6 +2181,58 @@ public final class SimulationRunner: ObservableObject {
 
         op.extensionFactories = factories
         op.calcECOperator()
+
+        // Surface-field recording, when asked for. Unlike every other
+        // extension this one is built *after* `calcECOperator()`, because it
+        // finds the model's surface by reading back which edges that call
+        // decided were metal — before it, the whole grid still looks like
+        // free space. Registering it here is safe: the factories are only
+        // invoked by `Engine.make` below.
+        //
+        // Also before `applyHardWallBoundaries`, which zeroes the edges on a
+        // hard-walled domain face. Those would otherwise read as metal and
+        // paper the inside of the domain with a map of the boundary
+        // condition; the margin below excludes them anyway, and doing both
+        // costs nothing.
+        let surfaceFieldFrequencies = setup.surfaceFields.effectiveFrequencies(in: setup.frequency)
+        var surfaceFieldRecorder: SurfaceFieldRecorder?
+        var pendingSurfaceFieldWarning: String?
+        if !surfaceFieldFrequencies.isEmpty {
+            let surface = SurfaceFieldRecorder.makeSurface(
+                op: op,
+                marginCells: setup.boundaries.pmlCellCount + 1,
+                maximumSampleCount: setup.surfaceFields.effectiveMaximumSampleCount
+            )
+            if surface.samples.isEmpty {
+                pendingSurfaceFieldWarning = """
+                    No surface to record fields on: the model has no conducting surface this mesh \
+                    resolves. Surface fields are read off the metal the solver actually contains, so a \
+                    model of only dielectrics — or one whose metal is thinner than a cell — has none. \
+                    Check the bodies' materials, and refine the mesh around them.
+                    """
+            } else {
+                let recorder = SurfaceFieldRecorder(
+                    name: "SurfaceFields",
+                    handle: handle,
+                    op: op,
+                    surface: surface,
+                    frequenciesHertz: surfaceFieldFrequencies
+                )
+                surfaceFieldRecorder = recorder
+                op.extensionFactories.append { recorder }
+
+                if let total = surface.discardedFrom, !surface.samples.isEmpty {
+                    let every = Int((Double(total) / Double(surface.samples.count)).rounded())
+                    pendingSurfaceFieldWarning = """
+                        The model's surface covers \(total.formatted()) cell faces, past the \
+                        \(setup.surfaceFields.effectiveMaximumSampleCount.formatted())-face limit, so \
+                        every \(every)th was recorded and the map is coarser than the mesh. Raise the \
+                        limit in Simulation settings to record all of it.
+                        """
+                }
+            }
+        }
+
         applyHardWallBoundaries(op: op, boundaries: setup.boundaries)
 
         let engine = Engine.make(op: op)
@@ -2182,6 +2248,8 @@ public final class SimulationRunner: ObservableObject {
         self.s11Spectrum = []
         self.farFieldPatterns = []
         self.farFieldWarning = pendingFarFieldWarning
+        self.surfaceFieldMaps = []
+        self.surfaceFieldWarning = pendingSurfaceFieldWarning
         self.wasStoppedEarly = false
         self.energyDecayDb = nil
         self.completionReason = nil
@@ -2230,6 +2298,7 @@ public final class SimulationRunner: ObservableObject {
         let portExtensionsSnapshot = portExtensions
         let farFieldSnapshot = farFieldExtension
         let farFieldAngleStep = setup.farField.effectiveAngularStepDegrees
+        let surfaceFieldSnapshot = surfaceFieldRecorder
         let runID = nextRunID
         let variableSnapshot = resolved.variables.values
         let gridSizeForHistory = op.numLines
@@ -2344,6 +2413,10 @@ public final class SimulationRunner: ObservableObject {
                 impedanceOhm: impedanceOhm
             )
 
+            // Same shape as the far field: a pure function of what was
+            // accumulated, so it costs nothing during the run itself.
+            let surfaceMaps = Self.evaluateSurfaceFields(surfaceFieldSnapshot, port: excited)
+
             let record = RunRecord(
                 id: runID,
                 timestamp: Date(),
@@ -2364,6 +2437,7 @@ public final class SimulationRunner: ObservableObject {
                 self.s11DbAtCenter = centerDb
                 self.s11Spectrum = finalSpectrum
                 self.farFieldPatterns = patterns
+                self.surfaceFieldMaps = surfaceMaps
                 self.history.append(record)
                 // Persisted immediately: a run can take an hour, and losing
                 // it to a crash or a quit afterwards would be galling.
@@ -2412,6 +2486,33 @@ public final class SimulationRunner: ObservableObject {
                 acceptedPowerWatts: accepted,
                 reflectionCoefficient: reflection
             )
+        }
+    }
+
+
+    /// Turns the recorded surface into one map per frequency.
+    ///
+    /// The port's accepted power is carried into each map because that is
+    /// what lets the fields be restated at a chosen drive level later. An
+    /// FDTD run is linear in a source whose amplitude means nothing in volts,
+    /// so without it a map shows a distribution and not a level.
+    nonisolated private static func evaluateSurfaceFields(
+        _ recorder: SurfaceFieldRecorder?,
+        port: PortRecorder?
+    ) -> [SurfaceFieldMap] {
+        guard let recorder else { return [] }
+
+        return recorder.frequenciesHertz.indices.map { index in
+            let frequency = recorder.frequenciesHertz[index]
+            var accepted: Double?
+            if let port {
+                let v = PortSpectrum.dft(time: port.timeSeconds, values: port.voltage, atHertz: frequency)
+                let i = PortSpectrum.dft(time: port.timeSeconds, values: port.current, atHertz: frequency)
+                // P_accepted = ½ Re(V · I*).
+                let power = 0.5 * (v.real * i.real + v.imag * i.imag)
+                if power > 0 { accepted = power }
+            }
+            return recorder.map(frequencyIndex: index, acceptedPowerWatts: accepted)
         }
     }
 

@@ -20,6 +20,7 @@ struct SimulationInspectorView: View {
             portsSection
             monitorsSection
             farFieldSection
+            surfaceFieldSection
             solverSection
         }
         .formStyle(.grouped)
@@ -478,6 +479,9 @@ struct SimulationInspectorView: View {
             }
         } header: {
             Text("Monitors")
+        } footer: {
+            Text("Monitors are carried in the project file and the exported solver deck. The built-in solver does not read them — its own recording is set up under Far Field and Surface Fields below.")
+                .font(.caption)
         }
     }
 
@@ -577,6 +581,108 @@ struct SimulationInspectorView: View {
                 ) { simulation in
                     guard simulation.farField.frequenciesHertz.indices.contains(index) else { return }
                     simulation.farField.frequenciesHertz[index] = newValue * 1e9
+                }
+            }
+        )
+    }
+
+    /// Surface fields are opt-in and frequency-explicit for the same reason
+    /// the far field is: the DFT accumulates while the run steps, so a
+    /// frequency not named here cannot be recovered afterwards.
+    private var surfaceFieldSection: some View {
+        let settings = document.state.simulation.surfaceFields
+        return Section {
+            Toggle(
+                "Record surface fields",
+                isOn: document.simulationBinding(
+                    \.surfaceFields.isEnabled,
+                    actionName: "Toggle Surface Fields",
+                    field: "surfaceFields.enabled"
+                )
+            )
+
+            if settings.isEnabled {
+                ForEach(Array(settings.frequenciesHertz.enumerated()), id: \.offset) { index, _ in
+                    HStack {
+                        Text("Frequency \(index + 1)").foregroundStyle(.secondary)
+                        Spacer()
+                        TextField(
+                            "",
+                            value: surfaceFieldFrequencyBinding(index: index),
+                            format: FieldFormat.decimal
+                        )
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 80)
+                        Text("GHz").font(.caption).foregroundStyle(.secondary)
+                        Button {
+                            document.updateSimulation(actionName: "Remove Surface-Field Frequency") { simulation in
+                                guard simulation.surfaceFields.frequenciesHertz.indices.contains(index) else { return }
+                                simulation.surfaceFields.frequenciesHertz.remove(at: index)
+                            }
+                        } label: {
+                            Image(systemName: "minus.circle")
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
+
+                Button {
+                    document.updateSimulation(actionName: "Add Surface-Field Frequency") { simulation in
+                        simulation.surfaceFields.frequenciesHertz.append(simulation.frequency.centerHertz)
+                    }
+                } label: {
+                    Label("Add frequency", systemImage: "plus")
+                }
+                .buttonStyle(.borderless)
+
+                if settings.frequenciesHertz.isEmpty {
+                    Text("No frequency listed — the band centre (\(FrequencyFormatter.string(hertz: document.state.simulation.frequency.centerHertz))) will be recorded.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                HStack {
+                    Text("Face limit").foregroundStyle(.secondary)
+                    Spacer()
+                    TextField(
+                        "",
+                        value: document.simulationBinding(
+                            \.surfaceFields.maximumSampleCount,
+                            actionName: "Edit Surface Fields",
+                            field: "surfaceFields.limit"
+                        ),
+                        format: .number
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 80)
+                }
+
+                Text("Both the memory and the per-step cost scale with the number of recorded faces times the number of frequencies. A surface larger than the limit is recorded every nth face instead, and the run says so.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("Surface Fields")
+        } footer: {
+            Text("Records E, H and surface current on the model's metal while the run steps, so the frequencies must be chosen before running. Read off the conductors the solver actually contains — a model with no metal the mesh resolves has no surface to record.")
+                .font(.caption)
+        }
+    }
+
+    /// Stored in hertz, edited in GHz.
+    private func surfaceFieldFrequencyBinding(index: Int) -> Binding<Double> {
+        Binding(
+            get: {
+                let list = document.state.simulation.surfaceFields.frequenciesHertz
+                return list.indices.contains(index) ? list[index] / 1e9 : 0
+            },
+            set: { newValue in
+                document.updateSimulation(
+                    actionName: "Edit Surface-Field Frequency",
+                    coalescingKey: "surfaceFields.frequency.\(index)"
+                ) { simulation in
+                    guard simulation.surfaceFields.frequenciesHertz.indices.contains(index) else { return }
+                    simulation.surfaceFields.frequenciesHertz[index] = newValue * 1e9
                 }
             }
         )

@@ -201,6 +201,62 @@ public enum SceneGeometryFactory {
         return geometry
     }
 
+
+    /// Geometry for a field map on the model's surface.
+    ///
+    /// Vertex colours again, for the same reason as the radiation pattern:
+    /// one draw call for the whole map, and no splitting the surface into
+    /// per-colour submeshes. The quads are flat-shaded — all four corners
+    /// carry one level — because the data has one value per cell face and
+    /// interpolating between faces would draw a smoothness the simulation
+    /// never computed.
+    public static func makeSurfaceFieldGeometry(
+        _ mesh: SurfaceFieldMesh,
+        opacity: Double = 1.0
+    ) -> SCNGeometry {
+        let positions = mesh.vertices.map { vector($0.position) }
+        let indices = mesh.indices.map { UInt32($0) }
+
+        var componentData = [Float]()
+        componentData.reserveCapacity(mesh.vertices.count * 4)
+        for vertex in mesh.vertices {
+            let color = FarFieldColorRamp.color(level: vertex.level)
+            componentData += [Float(color.red), Float(color.green), Float(color.blue), 1]
+        }
+        let stride = MemoryLayout<Float>.size * 4
+        let colorSource = SCNGeometrySource(
+            data: Data(bytes: componentData, count: componentData.count * MemoryLayout<Float>.size),
+            semantic: .color,
+            vectorCount: mesh.vertices.count,
+            usesFloatComponents: true,
+            componentsPerVector: 4,
+            bytesPerComponent: MemoryLayout<Float>.size,
+            dataOffset: 0,
+            dataStride: stride
+        )
+
+        let geometry = SCNGeometry(
+            sources: [SCNGeometrySource(vertices: positions), colorSource],
+            elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)]
+        )
+
+        let material = SCNMaterial()
+        // Constant lighting: the colour is a measurement, and shading it would
+        // make one level read as two depending on which way a face points —
+        // on a map that wraps around a structure, that is most of them.
+        material.lightingModel = .constant
+        material.isDoubleSided = true
+        material.diffuse.contents = NSColor.white
+        let transparency = min(max(opacity, 0), 1)
+        material.transparency = CGFloat(transparency)
+        if transparency < 1 {
+            material.blendMode = .alpha
+            material.writesToDepthBuffer = false
+        }
+        geometry.materials = [material]
+        return geometry
+    }
+
     /// The shared ramp from Core, as an `NSColor` for the vertex buffer.
     static func patternColor(level: Double) -> NSColor {
         NSColor(FarFieldColorRamp.color(level: level))

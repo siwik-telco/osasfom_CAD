@@ -14,6 +14,9 @@ struct SceneViewport: NSViewRepresentable {
     /// The radiation pattern to overlay, already meshed. `nil` when the last
     /// run recorded none.
     let farField: FarFieldMesh?
+    /// The field map painted on the model's surface, already meshed and in
+    /// project units. `nil` when the last run recorded none.
+    let surfaceField: SurfaceFieldMesh?
     /// The solver's grid, already meshed and in project units. `nil` when the
     /// Mesh toggle is off or the model has no domain to mesh.
     let meshPreview: SceneController.MeshPreview?
@@ -45,7 +48,12 @@ struct SceneViewport: NSViewRepresentable {
         }
         view.isFacePicking = document.facePickRequest != nil
 
-        context.coordinator.sync(farField: farField, meshPreview: meshPreview, options: options)
+        context.coordinator.sync(
+            farField: farField,
+            surfaceField: surfaceField,
+            meshPreview: meshPreview,
+            options: options
+        )
         context.coordinator.controller.frame(bounds: document.resolved.modelBounds)
         context.coordinator.lastFrameToken = frameRequestToken
         return view
@@ -53,7 +61,12 @@ struct SceneViewport: NSViewRepresentable {
 
     func updateNSView(_ nsView: PickingSceneView, context: Context) {
         context.coordinator.document = document
-        context.coordinator.sync(farField: farField, meshPreview: meshPreview, options: options)
+        context.coordinator.sync(
+            farField: farField,
+            surfaceField: surfaceField,
+            meshPreview: meshPreview,
+            options: options
+        )
 
         if frameRequestToken != context.coordinator.lastFrameToken {
             context.coordinator.lastFrameToken = frameRequestToken
@@ -84,6 +97,7 @@ struct SceneViewport: NSViewRepresentable {
 
         func sync(
             farField: FarFieldMesh?,
+            surfaceField: SurfaceFieldMesh?,
             meshPreview: SceneController.MeshPreview?,
             options: SceneController.ViewOptions
         ) {
@@ -92,6 +106,7 @@ struct SceneViewport: NSViewRepresentable {
                 materials: document.state.materials,
                 selectedBodyIDs: document.selectedBodyIDs,
                 farField: farField,
+                surfaceField: surfaceField,
                 meshPreview: meshPreview,
                 options: options
             )

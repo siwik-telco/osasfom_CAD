@@ -76,6 +76,19 @@ public final class FDTDArray {
 
     @inline(__always)
     private func index(_ n: Int, _ x: Int, _ y: Int, _ z: Int) -> Int {
+        Self.offset(numLines: numLines, n, x, y, z)
+    }
+
+    /// The storage layout, as a function of the grid alone.
+    ///
+    /// Static so a caller that only needs offsets — a recorder resolving its
+    /// fixed sample set once — can have them without allocating a grid-sized
+    /// array to ask.
+    @inline(__always)
+    public static func offset(
+        numLines: (Int, Int, Int),
+        _ n: Int, _ x: Int, _ y: Int, _ z: Int
+    ) -> Int {
         ((x * numLines.1 + y) * numLines.2 + z) * 3 + n
     }
 
@@ -101,6 +114,26 @@ public final class FDTDArray {
 
     public func fill(_ value: FDTDFloat) {
         for i in 0..<count { buffer[i] = value }
+    }
+
+    /// The storage offset of one component, for a reader that revisits the
+    /// same fixed set of cells every timestep.
+    ///
+    /// Recording extensions sample a sample set that never moves, so the
+    /// index arithmetic — three multiplies and two adds per read — is the
+    /// same every step and is pure overhead after the first. Resolving it
+    /// once and reading through `self[flat:]` roughly halves the cost of a
+    /// surface recorder's inner loop.
+    @inline(__always)
+    public func offset(_ n: Int, _ x: Int, _ y: Int, _ z: Int) -> Int {
+        index(n, x, y, z)
+    }
+
+    /// Reads at an offset from `offset(_:_:_:_:)`. Out-of-range offsets are
+    /// a programming error, exactly as they are for the subscript.
+    @inline(__always)
+    public subscript(flat flat: Int) -> FDTDFloat {
+        buffer[flat]
     }
 }
 

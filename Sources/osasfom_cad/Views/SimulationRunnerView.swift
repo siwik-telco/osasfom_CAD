@@ -13,6 +13,12 @@ struct SimulationRunnerView: View {
     /// value rather than one per view.
     @Binding var farFieldFrequencyIndex: Int
     @Binding var farFieldQuantity: FarFieldQuantity
+    @Binding var surfaceFieldFrequencyIndex: Int
+    @Binding var surfaceFieldQuantity: SurfaceFieldQuantity
+    /// Shared with the viewport for the same reason as the far-field
+    /// selection: the legend on the map and the numbers in this panel are one
+    /// setting, not two that happen to agree.
+    @Binding var surfaceFieldScaling: FieldScaling
 
     @State private var errorMessage: String?
     @State private var resultsTab: ResultsTab = .chart
@@ -37,6 +43,7 @@ struct SimulationRunnerView: View {
                 resultsSection
             }
             farFieldSection
+            surfaceFieldSection
             if !runner.history.isEmpty {
                 historySection
             }
@@ -289,6 +296,33 @@ struct SimulationRunnerView: View {
                     patterns: runner.farFieldPatterns,
                     frequencyIndex: $farFieldFrequencyIndex,
                     quantity: $farFieldQuantity
+                )
+            }
+        }
+    }
+
+    // MARK: - Surface fields
+
+    @ViewBuilder
+    private var surfaceFieldSection: some View {
+        if let warning = runner.surfaceFieldWarning, runner.surfaceFieldMaps.isEmpty {
+            Section("Surface Fields") {
+                Label(warning, systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+        } else if !runner.surfaceFieldMaps.isEmpty {
+            Section("Surface Fields") {
+                if let warning = runner.surfaceFieldWarning {
+                    Label(warning, systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+                SurfaceFieldView(
+                    maps: runner.surfaceFieldMaps,
+                    frequencyIndex: $surfaceFieldFrequencyIndex,
+                    quantity: $surfaceFieldQuantity,
+                    scaling: $surfaceFieldScaling
                 )
             }
         }

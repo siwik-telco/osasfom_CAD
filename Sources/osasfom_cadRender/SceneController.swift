@@ -48,6 +48,8 @@ public final class SceneController {
     /// What the current far-field node was built from, so an unchanged
     /// pattern doesn't rebuild its mesh on every scene sync.
     private var farFieldSignature: Int?
+    private var surfaceFieldNode: SCNNode?
+    private var surfaceFieldSignature: Int?
     private var domainBounds: BodyBounds?
     private var meshNode: SCNNode?
     private var meshSignature: MeshPreview?
@@ -117,6 +119,12 @@ public final class SceneController {
         /// the geometry through it without being switched off and losing the
         /// legend with it.
         public var farFieldOpacity: Double
+        /// The field map painted on the model's own surface.
+        public var showSurfaceFields: Bool
+        /// Fades the map back toward the bodies underneath it. Drawn solid by
+        /// default: unlike the far-field shell this *is* the surface, so
+        /// seeing through it mostly means seeing the same geometry again.
+        public var surfaceFieldOpacity: Double
 
         public init(
             showGrid: Bool = true,
@@ -124,7 +132,9 @@ public final class SceneController {
             showPorts: Bool = true,
             showMesh: Bool = false,
             showFarField: Bool = true,
-            farFieldOpacity: Double = 0.85
+            farFieldOpacity: Double = 0.85,
+            showSurfaceFields: Bool = true,
+            surfaceFieldOpacity: Double = 1.0
         ) {
             self.showGrid = showGrid
             self.showDomain = showDomain
@@ -132,6 +142,8 @@ public final class SceneController {
             self.showMesh = showMesh
             self.showFarField = showFarField
             self.farFieldOpacity = farFieldOpacity
+            self.showSurfaceFields = showSurfaceFields
+            self.surfaceFieldOpacity = surfaceFieldOpacity
         }
     }
 
@@ -140,6 +152,7 @@ public final class SceneController {
         materials: [MaterialDefinition],
         selectedBodyIDs: Set<UUID>,
         farField: FarFieldMesh? = nil,
+        surfaceField: SurfaceFieldMesh? = nil,
         meshPreview: MeshPreview? = nil,
         options: ViewOptions
     ) {
@@ -171,6 +184,11 @@ public final class SceneController {
             isVisible: options.showFarField,
             opacity: options.farFieldOpacity,
             modelBounds: resolved.modelBounds
+        )
+        syncSurfaceField(
+            surfaceField,
+            isVisible: options.showSurfaceFields,
+            opacity: options.surfaceFieldOpacity
         )
     }
 
@@ -611,6 +629,48 @@ public final class SceneController {
         scene.rootNode.addChildNode(node)
         farFieldNode = node
         farFieldSignature = signature
+    }
+
+
+    // MARK: - Surface fields
+
+    /// Draws the field map on the model's own surface.
+    ///
+    /// Unlike the far-field shell this is not scaled or centred: every quad
+    /// is already at the position the solver recorded it, in project units,
+    /// so it lands on the geometry it belongs to. The mesh is rebuilt only
+    /// when it actually changes — a map is tens of thousands of quads, and
+    /// the opacity slider must not pay for that on every frame.
+    private func syncSurfaceField(
+        _ mesh: SurfaceFieldMesh?,
+        isVisible: Bool,
+        opacity: Double
+    ) {
+        guard isVisible, opacity > 0.001, let mesh, !mesh.isEmpty else {
+            surfaceFieldNode?.removeFromParentNode()
+            surfaceFieldNode = nil
+            surfaceFieldSignature = nil
+            return
+        }
+
+        // The builder's own signature, not one re-derived from the vertices:
+        // hashing a quarter of a million of them to find out whether they
+        // changed costs as much as rebuilding them.
+        let signature = mesh.signature
+
+        if surfaceFieldSignature == signature, let node = surfaceFieldNode {
+            node.geometry?.materials.first?.transparency = CGFloat(opacity)
+            return
+        }
+
+        surfaceFieldNode?.removeFromParentNode()
+        let node = SCNNode(geometry: SceneGeometryFactory.makeSurfaceFieldGeometry(mesh, opacity: opacity))
+        // Drawn after the solids so a map sitting a hair off a body's face
+        // wins that comparison rather than flickering against it.
+        node.renderingOrder = 5
+        scene.rootNode.addChildNode(node)
+        surfaceFieldNode = node
+        surfaceFieldSignature = signature
     }
 
 }

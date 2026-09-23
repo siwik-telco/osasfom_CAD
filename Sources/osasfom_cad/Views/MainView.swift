@@ -11,6 +11,12 @@ struct MainView: View {
     @State private var viewOptions = SceneController.ViewOptions()
     @State private var farFieldFrequencyIndex = 0
     @State private var farFieldQuantity: FarFieldQuantity = .directivity
+    @State private var surfaceFieldFrequencyIndex = 0
+    /// Surface current first: on an antenna it is the quantity that shows
+    /// where the structure is actually working.
+    @State private var surfaceFieldQuantity: SurfaceFieldQuantity = .surfaceCurrent
+    @State private var surfaceFieldScaling = FieldScaling()
+    @State private var surfaceFieldMeshCache = SurfaceFieldMeshCache()
     @State private var frameRequestToken = 0
     @State private var isShowingDiagnostics = false
     @State private var alert: AlertContent?
@@ -83,6 +89,7 @@ struct MainView: View {
                 SceneViewport(
                     document: document,
                     farField: farFieldOverlayMesh,
+                    surfaceField: surfaceFieldOverlayMesh,
                     meshPreview: simulationMeshPreview,
                     options: viewOptions,
                     frameRequestToken: frameRequestToken
@@ -100,8 +107,9 @@ struct MainView: View {
 
                 HStack(alignment: .top) {
                     // Bottom-left, clear of the option checkboxes on the right.
-                    VStack {
+                    VStack(alignment: .leading, spacing: 10) {
                         Spacer()
+                        surfaceFieldLegendOverlay
                         farFieldLegendOverlay
                     }
                     Spacer()
@@ -156,6 +164,45 @@ struct MainView: View {
         return pattern.mesh(quantity: farFieldQuantity, radius: radius)
     }
 
+    /// The field map painted on the model's surface: the selected frequency
+    /// and quantity, scaled by the settings the results panel owns.
+    ///
+    /// Unlike the radiation pattern this is not scaled to the model — every
+    /// quad is already where the solver recorded it. Only the lift off the
+    /// geometry is presentational, and it exists so the map and the body it
+    /// covers do not fight over the depth buffer.
+    private var surfaceFieldOverlayMesh: SurfaceFieldMesh? {
+        guard viewOptions.showSurfaceFields else { return nil }
+        let maps = simulationRunner.surfaceFieldMaps
+        guard !maps.isEmpty else { return nil }
+        let map = maps.indices.contains(surfaceFieldFrequencyIndex)
+            ? maps[surfaceFieldFrequencyIndex]
+            : maps[0]
+
+        let extent = document.resolved.modelBounds?.size.largestComponent ?? 0
+        let unit = document.state.lengthUnit
+        let separation = extent > 0 ? extent * 0.002 : 0.01
+
+        var hasher = Hasher()
+        hasher.combine(map.identity)
+        hasher.combine(surfaceFieldQuantity)
+        hasher.combine(surfaceFieldScaling)
+        hasher.combine(unit)
+        hasher.combine(separation)
+        let key = hasher.finalize()
+
+        return surfaceFieldMeshCache.mesh(key: key) {
+            SurfaceFieldMesh.make(
+                faces: map.faces(quantity: surfaceFieldQuantity, unit: unit),
+                quantity: surfaceFieldQuantity,
+                scaling: surfaceFieldScaling,
+                acceptedPowerWatts: map.acceptedPowerWatts,
+                separation: separation,
+                signature: key
+            )
+        }
+    }
+
     /// The grid the solver would build for the model as it stands.
     ///
     /// Meshed on demand from the same `GridMesher` the run uses, so what the
@@ -204,6 +251,13 @@ struct MainView: View {
                     farFieldOpacityControl
                 }
             }
+            if !simulationRunner.surfaceFieldMaps.isEmpty {
+                Toggle("Surface fields", isOn: $viewOptions.showSurfaceFields)
+                    .help("Paint the recorded E, H or surface current on the model's metal")
+                if viewOptions.showSurfaceFields {
+                    surfaceFieldOpacityControl
+                }
+            }
         }
         .toggleStyle(.checkbox)
         .font(.caption)
@@ -228,6 +282,40 @@ struct MainView: View {
         }
         .padding(.leading, 2)
         .help("Pattern opacity. Drag to zero to hide it.")
+    }
+
+    /// Fades the map back toward the bodies under it — useful when the map
+    /// wraps a shape whose outline matters as much as its colour.
+    private var surfaceFieldOpacityControl: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "circle.lefthalf.filled")
+                .foregroundStyle(.secondary)
+            Slider(value: $viewOptions.surfaceFieldOpacity, in: 0...1)
+                .frame(width: 92)
+            Text("\(Int(viewOptions.surfaceFieldOpacity * 100))%")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(width: 32, alignment: .trailing)
+        }
+        .padding(.leading, 2)
+        .help("Map opacity. Drag to zero to hide it.")
+    }
+
+    /// The colour scale for the surface map currently drawn.
+    @ViewBuilder
+    private var surfaceFieldLegendOverlay: some View {
+        if viewOptions.showSurfaceFields,
+           viewOptions.surfaceFieldOpacity > 0.001,
+           let mesh = surfaceFieldOverlayMesh,
+           !mesh.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(mesh.quantity.displayName)
+                    .font(.caption.bold())
+                FieldLegendView(mapping: mesh.mapping)
+            }
+            .padding(10)
+            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8))
+        }
     }
 
     /// The colour scale for the pattern currently drawn.
@@ -281,7 +369,10 @@ struct MainView: View {
                     document: document,
                     runner: simulationRunner,
                     farFieldFrequencyIndex: $farFieldFrequencyIndex,
-                    farFieldQuantity: $farFieldQuantity
+                    farFieldQuantity: $farFieldQuantity,
+                    surfaceFieldFrequencyIndex: $surfaceFieldFrequencyIndex,
+                    surfaceFieldQuantity: $surfaceFieldQuantity,
+                    surfaceFieldScaling: $surfaceFieldScaling
                 )
             }
         }

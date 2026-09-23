@@ -735,6 +735,55 @@ public struct FarFieldSettings: Codable, Hashable, Sendable {
     }
 }
 
+/// What a surface-field run records: E, H and surface current on the model's
+/// own surface.
+///
+/// Like the far field, and for the same reason: the fields are accumulated as
+/// a running DFT while the run steps, so the frequencies have to be named
+/// before it starts. Unlike the S11 sweep, which keeps a time series at one
+/// point and can be re-evaluated anywhere afterwards, a volume of time series
+/// over every surface cell is not storable — cells times timesteps. Changing
+/// this list means running again.
+public struct SurfaceFieldSettings: Codable, Hashable, Sendable {
+    public var isEnabled: Bool
+    /// Frequencies to record, in hertz. Empty with `isEnabled` means "the
+    /// band centre", so the checkbox alone gives a usable result.
+    public var frequenciesHertz: [Double]
+    /// Upper bound on recorded cell faces. The per-step cost and the memory
+    /// both scale with this times the frequency count, so a fine mesh over a
+    /// large structure is decimated rather than allowed to make the run
+    /// several times longer than the physics needs.
+    public var maximumSampleCount: Int
+
+    /// Enough to resolve a patch or a horn aperture at a normal mesh density
+    /// while costing well under a tenth of the step time of a run that size.
+    public static let defaultMaximumSampleCount = 60_000
+
+    public init(
+        isEnabled: Bool = false,
+        frequenciesHertz: [Double] = [],
+        maximumSampleCount: Int = SurfaceFieldSettings.defaultMaximumSampleCount
+    ) {
+        self.isEnabled = isEnabled
+        self.frequenciesHertz = frequenciesHertz
+        self.maximumSampleCount = maximumSampleCount
+    }
+
+    /// The frequencies actually recorded, falling back to the band centre.
+    public func effectiveFrequencies(in range: FrequencyRange) -> [Double] {
+        guard isEnabled else { return [] }
+        let requested = frequenciesHertz.filter { $0 > 0 }
+        guard !requested.isEmpty else { return [range.centerHertz] }
+        return requested.sorted()
+    }
+
+    /// Clamped so a hand-edited project file cannot ask for a sample set that
+    /// would exhaust memory, or for none at all.
+    public var effectiveMaximumSampleCount: Int {
+        min(max(maximumSampleCount, 1_000), 2_000_000)
+    }
+}
+
 public struct SimulationSetup: Codable, Hashable, Sendable, ExpressionWalkable {
     public var frequency: FrequencyRange
     public var domain: DomainSettings
@@ -745,6 +794,7 @@ public struct SimulationSetup: Codable, Hashable, Sendable, ExpressionWalkable {
     public var monitors: [FieldMonitor]
     public var solver: SolverSettings
     public var farField: FarFieldSettings
+    public var surfaceFields: SurfaceFieldSettings
 
     public init(
         frequency: FrequencyRange = .defaultRange,
@@ -755,7 +805,8 @@ public struct SimulationSetup: Codable, Hashable, Sendable, ExpressionWalkable {
         ports: [SimulationPort] = [],
         monitors: [FieldMonitor] = [],
         solver: SolverSettings = SolverSettings(),
-        farField: FarFieldSettings = FarFieldSettings()
+        farField: FarFieldSettings = FarFieldSettings(),
+        surfaceFields: SurfaceFieldSettings = SurfaceFieldSettings()
     ) {
         self.frequency = frequency
         self.domain = domain
@@ -766,10 +817,12 @@ public struct SimulationSetup: Codable, Hashable, Sendable, ExpressionWalkable {
         self.monitors = monitors
         self.solver = solver
         self.farField = farField
+        self.surfaceFields = surfaceFields
     }
 
     private enum CodingKeys: String, CodingKey {
         case frequency, domain, boundaries, mesh, excitation, ports, monitors, solver, farField
+        case surfaceFields
     }
 
     /// Hand-written so a project written before far-field settings existed
@@ -785,6 +838,8 @@ public struct SimulationSetup: Codable, Hashable, Sendable, ExpressionWalkable {
         self.monitors = try container.decode([FieldMonitor].self, forKey: .monitors)
         self.solver = try container.decode(SolverSettings.self, forKey: .solver)
         self.farField = try container.decodeIfPresent(FarFieldSettings.self, forKey: .farField) ?? FarFieldSettings()
+        self.surfaceFields = try container.decodeIfPresent(SurfaceFieldSettings.self, forKey: .surfaceFields)
+            ?? SurfaceFieldSettings()
     }
 
     public mutating func walkExpressions(_ transform: (inout Expression) -> Void) {

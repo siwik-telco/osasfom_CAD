@@ -40,6 +40,7 @@ Change `f0_GHz` and the antenna re-dimensions itself.
   - [Meshing](#meshing)
   - [Running a solve](#running-a-solve)
   - [Results](#results)
+  - [Surface fields](#surface-fields)
   - [Viewport](#viewport)
   - [Files and interchange](#files-and-interchange)
 - [Architecture](#architecture)
@@ -371,6 +372,10 @@ cuts. Quantities: directivity, realized gain (folding in loss and mismatch), or
 normalized. Derived figures include beamwidth, front-to-back ratio and
 efficiency.
 
+**Surface fields** — E, H and surface current painted on the model's own
+metal, at frequencies chosen before the run. Linear or dB, with a scaling
+model described below.
+
 **Run history** — every run is stored with a snapshot of the variable values it
 used, which is what makes two runs comparable. The comparison view labels runs
 by whichever variables differ between them and reports the shift in the deepest
@@ -378,6 +383,95 @@ dip.
 
 **Export** — **File ▸ Export Return Loss… (⇧⌘R)** writes CSV or Touchstone
 (`.s1p`, read by every VNA and simulator).
+
+### Surface fields
+
+Electric field, magnetic field and surface current, painted on the model's own
+metal.
+
+Switch it on under **Simulation ▸ Surface Fields** and list the frequencies you
+want. Like the far field, and for the same reason, the frequencies must be
+chosen **before** the run: the fields are accumulated as a running DFT while
+the solver steps, and a frequency that was not named cannot be recovered from a
+finished run. Unlike S11 — one time series at one point, re-evaluable at any
+frequency afterwards — a time series for every surface cell is cells × timesteps
+and is not storable.
+
+**What gets found.** The surface is read off the grid, not off the CAD bodies.
+After `calcECOperator()` every edge the solver treats as metal has had its
+update coefficients zeroed — whether it got there by volume averaging, by being
+too lossy to step, or by being an edge of an infinitely thin sheet — so reading
+metal back off those coefficients finds exactly what the simulation contains.
+That includes the zero-thickness patches a geometric test would miss entirely,
+and it cannot drift from the physics the way a second geometry traversal would.
+A face is recorded when its four in-plane edges are all metal and at least one
+of the two cells it separates is not solid metal, which keeps the interior
+faces of a thick conductor — where there is nothing to see — out of the map.
+
+The consequence worth knowing: this finds **conductors only**. A dielectric
+has no metal edges, so a substrate's surface is not mapped and a model with no
+metal the mesh resolves has no surface at all — which the run says rather than
+showing an empty map.
+
+**The three quantities.**
+
+| Quantity | What it is | Unit |
+| --- | --- | --- |
+| E-field | the two in-plane components plus the normal component from whichever side of the face is not inside metal | V/m |
+| H-field | the normal component at the face centre plus the tangential pair from the stronger side | A/m |
+| Surface current | \|J_s\| = \|n̂ × (H_above − H_below)\| — the boundary condition itself | A/m |
+
+Recording the *jump* in tangential H rather than one side is what makes one
+expression cover both cases: inside a thick conductor H is zero and the jump
+reduces to n̂ × H_outside, while a zero-thickness sheet has field on both sides
+and both contribute.
+
+On an antenna the three are complementary, and reading only one is how a design
+gets misjudged. A half-wave dipole's current peaks at the feed and falls to a
+null at each tip; its E peaks at the tips, a quarter wavelength away, where the
+charge piles up. A patch works the same way — current maximum through the
+centre, field maximum at the radiating edges.
+
+**Scaling.** An FDTD run is linear in a source whose amplitude means nothing in
+volts, so fields taken straight off the grid are in arbitrary units: fine for
+reading a distribution, useless for reading a level. Because the problem is
+linear, one multiplication fixes it — fields scale as √P — and the run records
+the power the port actually accepted, so any result can be restated at any
+drive level:
+
+- **Scale to input power** — enter the accepted power you want the map to
+  describe, and the values become real V/m and A/m. Both the field DFT and the
+  port DFT use the same unnormalized convention, so the excitation pulse's own
+  spectrum cancels exactly in E/√P and the restatement is correct rather than
+  approximate. Without usable port data the control says so and the map stays
+  in arbitrary units rather than being silently relabelled.
+- **Peak / RMS** — the DFT yields the phasor amplitude Ê. Exposure standards
+  and field meters are written in RMS, Ê/√2. The factor is trivial, the
+  confusion is not, and a result quoted in the wrong one is off by 3 dB.
+- **Normalize to peak** — divide through by the strongest point of the map:
+  shape without level.
+- **Linear or dB** — dB uses 20·log₁₀ (a field quantity, not a power one).
+  Tangential E on a perfect conductor is exactly zero, so log(0) is a real
+  value here and is floored to the bottom of the window rather than escaping
+  into the colour map as a NaN.
+- **Range** — automatic tracks each map's own peak, over a dynamic range you
+  set in dB (a linear map runs from zero to the peak instead, where a dynamic
+  range has nothing to do). Manual fixes the limits, which is the only way two
+  frequencies, two runs or two designs can be compared by colour: a hotter map
+  then saturates instead of quietly rescaling itself.
+- **Multiplier** — a free factor applied last, for anything the model does not
+  know about.
+
+The same settings drive the 3D map, its legend and the readouts, so the numbers
+beside the surface always describe the surface.
+
+**Cost.** Memory and per-step work both scale with recorded faces × frequencies.
+A surface larger than the face limit is decimated across the whole of it — every
+nth face, never one face of the model in full and the rest not at all — and the
+run reports that it did. Maps are kept for the session rather than written into
+the run history: one value per cell face per quantity per frequency is tens of
+megabytes on a fine mesh, and re-running is cheaper than carrying that in a
+JSON history kept for fifty runs.
 
 ### Viewport
 
@@ -394,6 +488,8 @@ Toggles in the legend:
   model, with the real cell count. Drawing the full lattice would be unreadable
   and slow; three slices cost `2·(nx+ny+nz)` segments instead of `nx·ny·nz`
 - **Far field** — the pattern, with an opacity slider
+- **Surface fields** — the field map on the model's metal, with an opacity
+  slider and a colour legend
 
 Click to select, shift/⌘-click to extend. Selection is shared with the model
 list. Face picking sets port terminals by clicking geometry.
@@ -452,7 +548,8 @@ Sources
 │   ├── IO/                  project file, legacy import, STL in/out, solver deck
 │   └── Document/            document, snapshot undo, recent projects
 ├── osasfom_cadRender        1 100 lines — scene reconciliation, geometry factory
-├── osasfom_cadSolver        4 600 lines — Yee engine, mesher, ports, far field
+├── osasfom_cadSolver        5 000 lines — Yee engine, mesher, ports, far field,
+│                            surface fields
 └── osasfom_cad              5 800 lines — SwiftUI
 ```
 

@@ -1,0 +1,1585 @@
+{
+  "formatVersion" : 2,
+  "generator" : "osasfom_cad",
+  "state" : {
+    "bodies" : [
+      {
+        "booleans" : [
+
+        ],
+        "id" : "3153FE35-7760-43BD-A34B-B0E3DE2ECC41",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Boom +X",
+        "primitive" : {
+          "beginX" : "boom_gap / 2",
+          "beginY" : "-boom_d / 2",
+          "beginZ" : "-stub",
+          "endX" : "(boom_gap / 2 + boom_d)",
+          "endY" : "boom_d / 2",
+          "endZ" : "z_front",
+          "type" : "box"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "523FA7F5-6022-4E11-9922-9AB1FAB0F8C2",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Boom -X",
+        "primitive" : {
+          "beginX" : "-boom_gap / 2",
+          "beginY" : "-boom_d / 2",
+          "beginZ" : "-stub",
+          "endX" : "-(boom_gap / 2 + boom_d)",
+          "endY" : "boom_d / 2",
+          "endZ" : "z_front",
+          "type" : "box"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "8D8DFFC1-87C4-440A-8853-FC220FA912C7",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Rear short",
+        "primitive" : {
+          "beginX" : "-boom_gap / 2",
+          "beginY" : "-boom_d / 2",
+          "beginZ" : "-stub",
+          "endX" : "boom_gap / 2",
+          "endY" : "boom_d / 2",
+          "endZ" : "-stub + 5",
+          "type" : "box"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "097C93D9-1C5D-498C-AF68-F2987B175A51",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 01 +Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "l1 / 2",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "boom_x",
+            "y" : "0",
+            "z" : "0"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "396D539E-0198-43DE-BB0D-0B811F72E407",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 01 -Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "-l1 / 2",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "-boom_x",
+            "y" : "0",
+            "z" : "0"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "31153209-F116-4ECA-B9C5-CBF7868A9E18",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 02 +Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "l1 / 2 * tau_d",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "-boom_x",
+            "y" : "0",
+            "z" : "r1 * (1 - tau_d)"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "CBA723C1-F157-43BA-A813-9807FABBC849",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 02 -Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "-l1 / 2 * tau_d",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "boom_x",
+            "y" : "0",
+            "z" : "r1 * (1 - tau_d)"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "A27DBABF-2D43-4F3F-8308-FC475B27F90A",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 03 +Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "l1 / 2 * tau_d^2",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "boom_x",
+            "y" : "0",
+            "z" : "r1 * (1 - tau_d^2)"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "852D3F45-EDB8-4AE5-9C5A-8B329905EB62",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 03 -Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "-l1 / 2 * tau_d^2",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "-boom_x",
+            "y" : "0",
+            "z" : "r1 * (1 - tau_d^2)"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "A155787E-EC1C-4C30-9DFC-2CAC56ABCB96",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 04 +Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "l1 / 2 * tau_d^3",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "-boom_x",
+            "y" : "0",
+            "z" : "r1 * (1 - tau_d^3)"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "E6FCB70C-AE43-4A2E-B53D-2137DFAF40F9",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 04 -Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "-l1 / 2 * tau_d^3",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "boom_x",
+            "y" : "0",
+            "z" : "r1 * (1 - tau_d^3)"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "2293795C-9654-4382-A80E-A770627AC715",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 05 +Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "l1 / 2 * tau_d^4",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "boom_x",
+            "y" : "0",
+            "z" : "r1 * (1 - tau_d^4)"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "5D1B125F-40C3-490F-A07E-BB27542BB4C2",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 05 -Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "-l1 / 2 * tau_d^4",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "-boom_x",
+            "y" : "0",
+            "z" : "r1 * (1 - tau_d^4)"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "E7258D7D-D12B-48FE-AA47-5AA40B7142A0",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 06 +Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "l1 / 2 * tau_d^5",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "-boom_x",
+            "y" : "0",
+            "z" : "r1 * (1 - tau_d^5)"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "73EC64AE-70B2-44EA-BC34-74E7CB430B97",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 06 -Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "-l1 / 2 * tau_d^5",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "boom_x",
+            "y" : "0",
+            "z" : "r1 * (1 - tau_d^5)"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "63C8E836-F7BF-4DB4-9C3A-3972F86C01B4",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 07 +Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "l1 / 2 * tau_d^6",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "boom_x",
+            "y" : "0",
+            "z" : "r1 * (1 - tau_d^6)"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "8EAD5167-227C-48C2-810D-055593D6286E",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 07 -Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "-l1 / 2 * tau_d^6",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "-boom_x",
+            "y" : "0",
+            "z" : "r1 * (1 - tau_d^6)"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "AE9D85C9-40C9-4CC2-9359-09B651E32AD5",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 08 +Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "l1 / 2 * tau_d^7",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "-boom_x",
+            "y" : "0",
+            "z" : "r1 * (1 - tau_d^7)"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "D6C87ADD-208A-4D81-99C4-4246F3F96EC6",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 08 -Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "-l1 / 2 * tau_d^7",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "boom_x",
+            "y" : "0",
+            "z" : "r1 * (1 - tau_d^7)"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "A3FB6268-12BF-4197-A67B-5F177A092672",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 09 +Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "l1 / 2 * tau_d^8",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "boom_x",
+            "y" : "0",
+            "z" : "r1 * (1 - tau_d^8)"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "DC704B1A-18DE-4288-B6DA-09923420F4FB",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 09 -Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "-l1 / 2 * tau_d^8",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "-boom_x",
+            "y" : "0",
+            "z" : "r1 * (1 - tau_d^8)"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "538645CC-0C05-44CF-9509-832D2585842A",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 10 +Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "l1 / 2 * tau_d^9",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "-boom_x",
+            "y" : "0",
+            "z" : "r1 * (1 - tau_d^9)"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "FFFD4022-F644-40DE-9485-9D91F3296EE4",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 10 -Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "-l1 / 2 * tau_d^9",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "boom_x",
+            "y" : "0",
+            "z" : "r1 * (1 - tau_d^9)"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "521E27DA-1843-4C7D-94E9-21F328D26754",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 11 +Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "l1 / 2 * tau_d^10",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "boom_x",
+            "y" : "0",
+            "z" : "r1 * (1 - tau_d^10)"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "209F6E38-9C84-42A9-8F0F-B5154A5949E8",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 11 -Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "-l1 / 2 * tau_d^10",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "-boom_x",
+            "y" : "0",
+            "z" : "r1 * (1 - tau_d^10)"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "F63E7DA3-9951-4481-8B60-0423D17BBA2E",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 12 +Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "l1 / 2 * tau_d^11",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "-boom_x",
+            "y" : "0",
+            "z" : "r1 * (1 - tau_d^11)"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "4A0A5904-5C48-4893-AC43-33B1AD77C6D1",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 12 -Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "-l1 / 2 * tau_d^11",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "boom_x",
+            "y" : "0",
+            "z" : "r1 * (1 - tau_d^11)"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "3BB0E4DB-3B87-4AFF-B944-AB5E202DAF0C",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 13 +Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "l1 / 2 * tau_d^12",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "boom_x",
+            "y" : "0",
+            "z" : "r1 * (1 - tau_d^12)"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "19274F18-29D2-4C99-91AA-AD8B12BA2DB1",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 13 -Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "-l1 / 2 * tau_d^12",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "-boom_x",
+            "y" : "0",
+            "z" : "r1 * (1 - tau_d^12)"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "F426C46A-BF29-4195-80ED-315E1EE02C96",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 14 +Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "l1 / 2 * tau_d^13",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "-boom_x",
+            "y" : "0",
+            "z" : "r1 * (1 - tau_d^13)"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "CB6366C7-2AAB-4D11-9534-692AA68C7B38",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 14 -Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "-l1 / 2 * tau_d^13",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "boom_x",
+            "y" : "0",
+            "z" : "r1 * (1 - tau_d^13)"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "4B8CC18C-F1D0-45EE-8378-CFD2F90BB159",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 15 +Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "l1 / 2 * tau_d^14",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "boom_x",
+            "y" : "0",
+            "z" : "r1 * (1 - tau_d^14)"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "851E1294-7398-40A9-9C7C-911AA7E0A76D",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 15 -Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "-l1 / 2 * tau_d^14",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "-boom_x",
+            "y" : "0",
+            "z" : "r1 * (1 - tau_d^14)"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "85C998F1-21EA-4E05-841C-4264AA9821F8",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 16 +Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "l1 / 2 * tau_d^15",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "-boom_x",
+            "y" : "0",
+            "z" : "r1 * (1 - tau_d^15)"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "B1143226-D90B-4848-8D79-D9D653753B03",
+        "isVisible" : true,
+        "materialID" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "name" : "Dipole 16 -Y",
+        "primitive" : {
+          "axis" : "y",
+          "begin" : "0",
+          "end" : "-l1 / 2 * tau_d^15",
+          "radius" : "tube_r",
+          "type" : "cylinder"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "boom_x",
+            "y" : "0",
+            "z" : "r1 * (1 - tau_d^15)"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      }
+    ],
+    "lengthUnit" : "millimeter",
+    "materials" : [
+      {
+        "color" : {
+          "alpha" : 0.15,
+          "blue" : 0.85,
+          "green" : 0.65,
+          "red" : 0.55
+        },
+        "dispersion" : {
+          "type" : "none"
+        },
+        "electricConductivity" : 0,
+        "epsilonR" : 1,
+        "id" : "C3D5EA8F-685F-4346-AF34-0D4C14656B86",
+        "kind" : "dielectric",
+        "magneticConductivity" : 0,
+        "muR" : 1,
+        "name" : "Vacuum",
+        "reference" : ""
+      },
+      {
+        "color" : {
+          "alpha" : 1,
+          "blue" : 0.35,
+          "green" : 0.85,
+          "red" : 0.95
+        },
+        "dispersion" : {
+          "type" : "none"
+        },
+        "electricConductivity" : 0,
+        "epsilonR" : 1,
+        "id" : "6E2A7D41-4C3B-45F0-9E8D-1B7A5C2F3D90",
+        "kind" : "perfectElectricConductor",
+        "magneticConductivity" : 0,
+        "muR" : 1,
+        "name" : "PEC",
+        "reference" : "Perfect electric conductor boundary"
+      },
+      {
+        "color" : {
+          "alpha" : 1,
+          "blue" : 0.18,
+          "green" : 0.46,
+          "red" : 0.78
+        },
+        "dispersion" : {
+          "type" : "none"
+        },
+        "electricConductivity" : 59600000,
+        "epsilonR" : 1,
+        "id" : "9F848155-FB5D-4D34-B7AF-689A43CBEA01",
+        "kind" : "dielectric",
+        "magneticConductivity" : 0,
+        "muR" : 1,
+        "name" : "Copper",
+        "reference" : "σ at 20 °C"
+      },
+      {
+        "color" : {
+          "alpha" : 1,
+          "blue" : 0.76,
+          "green" : 0.72,
+          "red" : 0.7
+        },
+        "dispersion" : {
+          "type" : "none"
+        },
+        "electricConductivity" : 37700000,
+        "epsilonR" : 1,
+        "id" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "kind" : "dielectric",
+        "magneticConductivity" : 0,
+        "muR" : 1,
+        "name" : "Aluminum",
+        "reference" : "σ at 20 °C"
+      },
+      {
+        "color" : {
+          "alpha" : 0.8,
+          "blue" : 0.3,
+          "green" : 0.65,
+          "red" : 0.2
+        },
+        "dispersion" : {
+          "type" : "none"
+        },
+        "electricConductivity" : 0.00478439523843,
+        "epsilonR" : 4.3,
+        "id" : "1D5D590F-D8E1-49A9-AE17-2218A24234E0",
+        "kind" : "dielectric",
+        "magneticConductivity" : 0,
+        "muR" : 1,
+        "name" : "FR-4",
+        "reference" : "εr 4.3, tanδ 0.02 @ 1 GHz"
+      },
+      {
+        "color" : {
+          "alpha" : 0.85,
+          "blue" : 0.55,
+          "green" : 0.78,
+          "red" : 0.85
+        },
+        "dispersion" : {
+          "type" : "none"
+        },
+        "electricConductivity" : 0.000986,
+        "epsilonR" : 3.55,
+        "id" : "0A9C1E77-2B54-4E1A-8F63-7D4B0C5A9E12",
+        "kind" : "dielectric",
+        "magneticConductivity" : 0,
+        "muR" : 1,
+        "name" : "Rogers RO4003C",
+        "reference" : "εr 3.55, tanδ 0.0027 @ 10 GHz"
+      },
+      {
+        "color" : {
+          "alpha" : 0.75,
+          "blue" : 0.94,
+          "green" : 0.92,
+          "red" : 0.92
+        },
+        "dispersion" : {
+          "type" : "none"
+        },
+        "electricConductivity" : 2.3e-05,
+        "epsilonR" : 2.1,
+        "id" : "B4F0D2A8-51E6-4C93-A70F-8C1D6E2B4A55",
+        "kind" : "dielectric",
+        "magneticConductivity" : 0,
+        "muR" : 1,
+        "name" : "PTFE",
+        "reference" : "εr 2.1, tanδ 0.0002 @ 10 GHz"
+      }
+    ],
+    "name" : "LPDA LTE 700-2700 MHz",
+    "simulation" : {
+      "boundaries" : {
+        "pmlCellCount" : 8,
+        "xMax" : "pml",
+        "xMin" : "pml",
+        "yMax" : "pml",
+        "yMin" : "pml",
+        "zMax" : "pml",
+        "zMin" : "pml"
+      },
+      "domain" : {
+        "manualBounds" : {
+          "xMax" : "100",
+          "xMin" : "-100",
+          "yMax" : "100",
+          "yMin" : "-100",
+          "zMax" : "100",
+          "zMin" : "-100"
+        },
+        "mode" : "fromFrequency",
+        "padding" : {
+          "x" : "20",
+          "y" : "20",
+          "z" : "20"
+        },
+        "paddingWavelengths" : 0.3
+      },
+      "excitation" : {
+        "sinusoidalHertz" : 2400000000,
+        "stepRiseTimeSeconds" : 1e-11,
+        "waveform" : "gaussianPulse"
+      },
+      "farField" : {
+        "angularStepDegrees" : 5,
+        "frequenciesHertz" : [
+          800000000,
+          2050000000,
+          2600000000
+        ],
+        "isEnabled" : true
+      },
+      "frequency" : {
+        "maximumHertz" : 2800000000,
+        "minimumHertz" : 600000000
+      },
+      "mesh" : {
+        "cellsPerWavelength" : 13,
+        "fixedLinesX" : [
+          "-boom_x",
+          "boom_x"
+        ],
+        "fixedLinesY" : [
+          "0"
+        ],
+        "fixedLinesZ" : [
+          "0",
+          "r1 * (1 - tau_d)",
+          "r1 * (1 - tau_d^2)",
+          "r1 * (1 - tau_d^3)",
+          "r1 * (1 - tau_d^4)",
+          "r1 * (1 - tau_d^5)",
+          "r1 * (1 - tau_d^6)",
+          "r1 * (1 - tau_d^7)",
+          "r1 * (1 - tau_d^8)",
+          "r1 * (1 - tau_d^9)",
+          "r1 * (1 - tau_d^10)",
+          "r1 * (1 - tau_d^11)",
+          "r1 * (1 - tau_d^12)",
+          "r1 * (1 - tau_d^13)",
+          "r1 * (1 - tau_d^14)",
+          "r1 * (1 - tau_d^15)"
+        ],
+        "maxCellSize" : "",
+        "maxGrowthRatio" : 1.4,
+        "minCellSize" : "",
+        "minimumCellsPerFeedGap" : 2,
+        "minimumCellsPerLayer" : 4,
+        "minimumCellsPerMetalFeature" : 3,
+        "refinements" : [
+
+        ],
+        "snapToBodyEdges" : true,
+        "thirdsRuleOnMetalEdges" : true
+      },
+      "monitors" : [
+
+      ],
+      "ports" : [
+        {
+          "amplitude" : 1,
+          "begin" : {
+            "x" : "-boom_gap / 2",
+            "y" : "0",
+            "z" : "z_front"
+          },
+          "direction" : "x",
+          "end" : {
+            "x" : "boom_gap / 2",
+            "y" : "0",
+            "z" : "z_front"
+          },
+          "id" : "71DAA170-E0C8-4E8A-9EEC-27F82E01C60B",
+          "impedanceOhm" : 50,
+          "isExcited" : true,
+          "isReversed" : false,
+          "kind" : "lumped",
+          "modeIndex" : 1,
+          "name" : "Feed",
+          "phaseDegrees" : 0,
+          "region" : {
+            "xMax" : "0",
+            "xMin" : "0",
+            "yMax" : "0",
+            "yMin" : "0",
+            "zMax" : "0",
+            "zMin" : "0"
+          }
+        }
+      ],
+      "solver" : {
+        "courantFactor" : 0.98,
+        "energyDecayDecibels" : -40,
+        "maximumTimeSteps" : 200000
+      },
+      "surfaceFields" : {
+        "frequenciesHertz" : [
+          800000000,
+          2050000000,
+          2600000000
+        ],
+        "isEnabled" : true,
+        "maximumSampleCount" : 60000
+      }
+    },
+    "variables" : [
+      {
+        "comment" : "Longest dipole's half-wave frequency. Below 700 so the 700-900 MHz band sits inside the active region",
+        "expression" : "640",
+        "id" : "D28B5323-299F-4CCB-8E98-A062C71C1898",
+        "name" : "f_min_MHz"
+      },
+      {
+        "comment" : "Highest operating frequency",
+        "expression" : "2800",
+        "id" : "E7406C45-7A1B-47F9-B7E2-882029B40D0A",
+        "name" : "f_max_MHz"
+      },
+      {
+        "comment" : "Scale factor τ between neighbouring dipoles (plain tau is the built-in 2π)",
+        "expression" : "0.87",
+        "id" : "951789EE-E1F8-4ADD-86A4-069CACE03852",
+        "name" : "tau_d"
+      },
+      {
+        "comment" : "Relative spacing, d / (2 l)",
+        "expression" : "0.14",
+        "id" : "974892CC-07DD-42FB-BF86-290CA1660A44",
+        "name" : "sigma"
+      },
+      {
+        "comment" : "Longest dipole in half-wavelengths at f_min",
+        "expression" : "1",
+        "id" : "199388B6-E5B1-4ECA-A4F0-B11BF595735B",
+        "name" : "k_l1"
+      },
+      {
+        "comment" : "Wavelength at f_min",
+        "expression" : "c0 / (f_min_MHz * 1e6) * 1000",
+        "id" : "FDE57EBB-7A6E-4BA5-B37B-33FCBE91F105",
+        "name" : "lambda_max"
+      },
+      {
+        "comment" : "Longest dipole, tip to tip. Dipole n is l1 * tau_d^(n-1)",
+        "expression" : "k_l1 * lambda_max / 2",
+        "id" : "23210219-2A79-435E-B242-B14E4A395E84",
+        "name" : "l1"
+      },
+      {
+        "comment" : "Cotangent of the half apex angle",
+        "expression" : "4 * sigma / (1 - tau_d)",
+        "id" : "EB03C2BD-8A81-4806-85D7-D02B217DBA98",
+        "name" : "cot_a"
+      },
+      {
+        "comment" : "Apex to longest dipole. Dipole n sits at r1 * (1 - tau_d^(n-1))",
+        "expression" : "l1 / 2 * cot_a",
+        "id" : "9AE6E950-8601-4368-9EDC-24CF1BE921C1",
+        "name" : "r1"
+      },
+      {
+        "comment" : "Active-region bandwidth, Carrel",
+        "expression" : "1.1 + 7.7 * (1 - tau_d)^2 * cot_a",
+        "id" : "633C0665-3C4D-433F-878E-ABCF6DE8AC1D",
+        "name" : "b_ar"
+      },
+      {
+        "comment" : "Dipoles the band needs. The model has 16: add or remove some if this moves far",
+        "expression" : "1 + ln(f_max_MHz / f_min_MHz * b_ar) / ln(1 / tau_d)",
+        "id" : "849BC643-8602-4DA2-854F-33841E4B7886",
+        "name" : "n_required"
+      },
+      {
+        "comment" : "Dipole tube radius",
+        "expression" : "3",
+        "id" : "731B1029-5083-4A8E-9A08-29F5B8FA04BF",
+        "name" : "tube_r"
+      },
+      {
+        "comment" : "Boom side, square tube",
+        "expression" : "12",
+        "id" : "C94B9545-3E30-462E-955B-762496BDD60C",
+        "name" : "boom_d"
+      },
+      {
+        "comment" : "Clear gap between the booms; sets the feeder impedance",
+        "expression" : "3.5",
+        "id" : "0786AA76-AB19-466C-9887-676ABCB49C66",
+        "name" : "boom_gap"
+      },
+      {
+        "comment" : "Boom centre line",
+        "expression" : "(boom_gap + boom_d) / 2",
+        "id" : "CE570342-B57B-415E-9E66-941122E8F1EE",
+        "name" : "boom_x"
+      },
+      {
+        "comment" : "Front end of the booms, where the feed is",
+        "expression" : "r1 * (1 - tau_d^15) + front",
+        "id" : "E10E6149-F9F4-4532-A583-331CB3D516E3",
+        "name" : "z_front"
+      },
+      {
+        "comment" : "Boom beyond the shortest dipole. Tunes out reactance at 2.5-2.7 GHz",
+        "expression" : "26",
+        "id" : "283B715E-9302-41B9-8792-CBC771832E19",
+        "name" : "front"
+      },
+      {
+        "comment" : "Boom behind the longest dipole, shorted at its end. Places the narrow mismatch near 0.95 GHz, between the LTE bands",
+        "expression" : "10",
+        "id" : "DCCFE229-930F-419A-AB1B-42860E5E8A74",
+        "name" : "stub"
+      }
+    ]
+  }
+}

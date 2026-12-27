@@ -1,0 +1,472 @@
+{
+  "formatVersion" : 2,
+  "generator" : "osasfom_cad",
+  "state" : {
+    "bodies" : [
+      {
+        "booleans" : [
+
+        ],
+        "id" : "6C32C404-8116-4B68-9A0F-906D97169D8A",
+        "isVisible" : true,
+        "materialID" : "73A67EFF-85CA-4B22-BA13-4864A2B015AB",
+        "name" : "Substrate",
+        "primitive" : {
+          "beginX" : "-board_w / 2",
+          "beginY" : "-board_l / 2",
+          "beginZ" : "0",
+          "endX" : "board_w / 2",
+          "endY" : "board_l / 2",
+          "endZ" : "h",
+          "type" : "box"
+        },
+        "priority" : 0,
+        "transform" : {
+          "position" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "02874B52-4CCC-4FA3-B84D-300FC7698466",
+        "isVisible" : true,
+        "materialID" : "9F848155-FB5D-4D34-B7AF-689A43CBEA01",
+        "name" : "Ground",
+        "primitive" : {
+          "beginX" : "-board_w / 2",
+          "beginY" : "-board_l / 2",
+          "beginZ" : "-t_cu",
+          "endX" : "board_w / 2",
+          "endY" : "board_l / 2",
+          "endZ" : "0",
+          "type" : "box"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      },
+      {
+        "booleans" : [
+
+        ],
+        "id" : "160B9EDA-13D8-4430-A82C-F5957D9760EC",
+        "isVisible" : true,
+        "materialID" : "9F848155-FB5D-4D34-B7AF-689A43CBEA01",
+        "name" : "Patch",
+        "primitive" : {
+          "beginX" : "-patch_w / 2",
+          "beginY" : "-patch_l / 2",
+          "beginZ" : "h",
+          "endX" : "patch_w / 2",
+          "endY" : "patch_l / 2",
+          "endZ" : "h + t_cu",
+          "type" : "box"
+        },
+        "priority" : 10,
+        "transform" : {
+          "position" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "rotationDegrees" : {
+            "x" : "0",
+            "y" : "0",
+            "z" : "0"
+          },
+          "scale" : {
+            "x" : "1",
+            "y" : "1",
+            "z" : "1"
+          }
+        }
+      }
+    ],
+    "lengthUnit" : "millimeter",
+    "materials" : [
+      {
+        "color" : {
+          "alpha" : 0.15,
+          "blue" : 0.85,
+          "green" : 0.65,
+          "red" : 0.55
+        },
+        "dispersion" : {
+          "type" : "none"
+        },
+        "electricConductivity" : 0,
+        "epsilonR" : 1,
+        "id" : "C3D5EA8F-685F-4346-AF34-0D4C14656B86",
+        "kind" : "dielectric",
+        "magneticConductivity" : 0,
+        "muR" : 1,
+        "name" : "Vacuum",
+        "reference" : ""
+      },
+      {
+        "color" : {
+          "alpha" : 1,
+          "blue" : 0.35,
+          "green" : 0.85,
+          "red" : 0.95
+        },
+        "dispersion" : {
+          "type" : "none"
+        },
+        "electricConductivity" : 0,
+        "epsilonR" : 1,
+        "id" : "6E2A7D41-4C3B-45F0-9E8D-1B7A5C2F3D90",
+        "kind" : "perfectElectricConductor",
+        "magneticConductivity" : 0,
+        "muR" : 1,
+        "name" : "PEC",
+        "reference" : "Perfect electric conductor boundary"
+      },
+      {
+        "color" : {
+          "alpha" : 1,
+          "blue" : 0.18,
+          "green" : 0.46,
+          "red" : 0.78
+        },
+        "dispersion" : {
+          "type" : "none"
+        },
+        "electricConductivity" : 59600000,
+        "epsilonR" : 1,
+        "id" : "9F848155-FB5D-4D34-B7AF-689A43CBEA01",
+        "kind" : "dielectric",
+        "magneticConductivity" : 0,
+        "muR" : 1,
+        "name" : "Copper",
+        "reference" : "σ at 20 °C"
+      },
+      {
+        "color" : {
+          "alpha" : 1,
+          "blue" : 0.76,
+          "green" : 0.72,
+          "red" : 0.7
+        },
+        "dispersion" : {
+          "type" : "none"
+        },
+        "electricConductivity" : 37700000,
+        "epsilonR" : 1,
+        "id" : "3AD78F26-F2F1-489A-B145-09C7B0D8DCC2",
+        "kind" : "dielectric",
+        "magneticConductivity" : 0,
+        "muR" : 1,
+        "name" : "Aluminum",
+        "reference" : "σ at 20 °C"
+      },
+      {
+        "color" : {
+          "alpha" : 0.8,
+          "blue" : 0.3,
+          "green" : 0.65,
+          "red" : 0.2
+        },
+        "dispersion" : {
+          "type" : "none"
+        },
+        "electricConductivity" : 0.00478439523843,
+        "epsilonR" : 4.3,
+        "id" : "1D5D590F-D8E1-49A9-AE17-2218A24234E0",
+        "kind" : "dielectric",
+        "magneticConductivity" : 0,
+        "muR" : 1,
+        "name" : "FR-4",
+        "reference" : "εr 4.3, tanδ 0.02 @ 1 GHz"
+      },
+      {
+        "color" : {
+          "alpha" : 0.85,
+          "blue" : 0.55,
+          "green" : 0.78,
+          "red" : 0.85
+        },
+        "dispersion" : {
+          "type" : "none"
+        },
+        "electricConductivity" : 0.000986,
+        "epsilonR" : 3.55,
+        "id" : "0A9C1E77-2B54-4E1A-8F63-7D4B0C5A9E12",
+        "kind" : "dielectric",
+        "magneticConductivity" : 0,
+        "muR" : 1,
+        "name" : "Rogers RO4003C",
+        "reference" : "εr 3.55, tanδ 0.0027 @ 10 GHz"
+      },
+      {
+        "color" : {
+          "alpha" : 0.75,
+          "blue" : 0.94,
+          "green" : 0.92,
+          "red" : 0.92
+        },
+        "dispersion" : {
+          "type" : "none"
+        },
+        "electricConductivity" : 2.3e-05,
+        "epsilonR" : 2.1,
+        "id" : "B4F0D2A8-51E6-4C93-A70F-8C1D6E2B4A55",
+        "kind" : "dielectric",
+        "magneticConductivity" : 0,
+        "muR" : 1,
+        "name" : "PTFE",
+        "reference" : "εr 2.1, tanδ 0.0002 @ 10 GHz"
+      },
+      {
+        "color" : {
+          "alpha" : 0.8,
+          "blue" : 0.3,
+          "green" : 0.65,
+          "red" : 0.2
+        },
+        "dispersion" : {
+          "type" : "none"
+        },
+        "electricConductivity" : 0.0117217683341,
+        "epsilonR" : 4.3,
+        "id" : "73A67EFF-85CA-4B22-BA13-4864A2B015AB",
+        "kind" : "dielectric",
+        "magneticConductivity" : 0,
+        "muR" : 1,
+        "name" : "FR-4 (2.45 GHz)",
+        "reference" : "εr 4.3, tanδ 0.02; σ set at 2.45 GHz"
+      }
+    ],
+    "name" : "Patch 2.45 GHz FR-4",
+    "simulation" : {
+      "boundaries" : {
+        "pmlCellCount" : 8,
+        "xMax" : "pml",
+        "xMin" : "pml",
+        "yMax" : "pml",
+        "yMin" : "pml",
+        "zMax" : "pml",
+        "zMin" : "pml"
+      },
+      "domain" : {
+        "manualBounds" : {
+          "xMax" : "100",
+          "xMin" : "-100",
+          "yMax" : "100",
+          "yMin" : "-100",
+          "zMax" : "100",
+          "zMin" : "-100"
+        },
+        "mode" : "fromFrequency",
+        "padding" : {
+          "x" : "20",
+          "y" : "20",
+          "z" : "20"
+        },
+        "paddingWavelengths" : 0.3
+      },
+      "excitation" : {
+        "sinusoidalHertz" : 2400000000,
+        "stepRiseTimeSeconds" : 1e-11,
+        "waveform" : "gaussianPulse"
+      },
+      "farField" : {
+        "angularStepDegrees" : 5,
+        "frequenciesHertz" : [
+          2450000000
+        ],
+        "isEnabled" : true
+      },
+      "frequency" : {
+        "maximumHertz" : 3000000000,
+        "minimumHertz" : 2000000000
+      },
+      "mesh" : {
+        "cellsPerWavelength" : 20,
+        "fixedLinesX" : [
+
+        ],
+        "fixedLinesY" : [
+
+        ],
+        "fixedLinesZ" : [
+
+        ],
+        "maxCellSize" : "",
+        "maxGrowthRatio" : 1.4,
+        "minCellSize" : "",
+        "minimumCellsPerFeedGap" : 2,
+        "minimumCellsPerLayer" : 4,
+        "minimumCellsPerMetalFeature" : 3,
+        "refinements" : [
+
+        ],
+        "snapToBodyEdges" : true,
+        "thirdsRuleOnMetalEdges" : true
+      },
+      "monitors" : [
+
+      ],
+      "ports" : [
+        {
+          "amplitude" : 1,
+          "begin" : {
+            "x" : "0",
+            "y" : "-probe_y",
+            "z" : "0"
+          },
+          "direction" : "z",
+          "end" : {
+            "x" : "0",
+            "y" : "-probe_y",
+            "z" : "h"
+          },
+          "id" : "5E527331-C153-4A28-BEB6-10F71BF9688B",
+          "impedanceOhm" : 50,
+          "isExcited" : true,
+          "isReversed" : false,
+          "kind" : "lumped",
+          "modeIndex" : 1,
+          "name" : "Probe",
+          "phaseDegrees" : 0,
+          "region" : {
+            "xMax" : "0",
+            "xMin" : "0",
+            "yMax" : "0",
+            "yMin" : "0",
+            "zMax" : "0",
+            "zMin" : "0"
+          }
+        }
+      ],
+      "solver" : {
+        "courantFactor" : 0.98,
+        "energyDecayDecibels" : -40,
+        "maximumTimeSteps" : 200000
+      },
+      "surfaceFields" : {
+        "frequenciesHertz" : [
+          2450000000
+        ],
+        "isEnabled" : true,
+        "maximumSampleCount" : 60000
+      }
+    },
+    "variables" : [
+      {
+        "comment" : "Design frequency, GHz",
+        "expression" : "2.45",
+        "id" : "DACDC2FC-D9D7-483E-BEA2-CF1F3F6C13E5",
+        "name" : "f0_GHz"
+      },
+      {
+        "comment" : "Substrate permittivity. Keep equal to the substrate material's εr",
+        "expression" : "4.3",
+        "id" : "D03BF858-BC4E-4139-8B8C-BAFD369CC096",
+        "name" : "eps_r"
+      },
+      {
+        "comment" : "Substrate thickness",
+        "expression" : "1.6",
+        "id" : "0BC00873-C925-4BB0-A6F6-C202A51CBCDA",
+        "name" : "h"
+      },
+      {
+        "comment" : "Copper thickness, 1 oz",
+        "expression" : "0.035",
+        "id" : "B7841182-3268-48ED-8B06-C2A7C701B979",
+        "name" : "t_cu"
+      },
+      {
+        "comment" : "Free-space wavelength",
+        "expression" : "c0 / (f0_GHz * 1e9) * 1000",
+        "id" : "900103E8-1B6A-46C8-B082-9A752F66EA02",
+        "name" : "lambda0"
+      },
+      {
+        "comment" : "Patch width, Balanis (14-6)",
+        "expression" : "lambda0 / 2 * sqrt(2 / (eps_r + 1))",
+        "id" : "4549F06B-8EFF-45A2-A3BD-548EEA702CFD",
+        "name" : "patch_w"
+      },
+      {
+        "comment" : "Effective permittivity, Balanis (14-1)",
+        "expression" : "(eps_r + 1) / 2 + (eps_r - 1) / 2 / sqrt(1 + 12 * h / patch_w)",
+        "id" : "4295F13B-3705-4018-85B1-5C3F412B9375",
+        "name" : "eps_eff"
+      },
+      {
+        "comment" : "Fringing extension per edge, Balanis (14-2)",
+        "expression" : "0.412 * h * (eps_eff + 0.3) * (patch_w / h + 0.264) / ((eps_eff - 0.258) * (patch_w / h + 0.8))",
+        "id" : "D50A0616-C8DA-47AC-891A-53037604C96D",
+        "name" : "d_l"
+      },
+      {
+        "comment" : "Length trim from simulation; 1 = the closed-form length",
+        "expression" : "0.9755",
+        "id" : "E6CD4950-0DCD-4688-B3BC-267342CC865D",
+        "name" : "k_l"
+      },
+      {
+        "comment" : "Patch length, Balanis (14-7)",
+        "expression" : "k_l * (lambda0 / 2 / sqrt(eps_eff) - 2 * d_l)",
+        "id" : "C006ED46-A47E-4D55-98D2-E00DAA3F8927",
+        "name" : "patch_l"
+      },
+      {
+        "comment" : "Probe offset from the patch centre; sets the match",
+        "expression" : "7",
+        "id" : "58BDD497-0067-48E3-ABAF-A4D13A96B501",
+        "name" : "probe_y"
+      },
+      {
+        "comment" : "Board beyond the patch on every side",
+        "expression" : "20",
+        "id" : "3F5544E5-1EAC-468B-B671-9AC3AA9763AF",
+        "name" : "margin"
+      },
+      {
+        "comment" : "Board width",
+        "expression" : "patch_w + 2 * margin",
+        "id" : "AD4B3B2F-12FE-40DB-9134-E194578E410F",
+        "name" : "board_w"
+      },
+      {
+        "comment" : "Board length",
+        "expression" : "patch_l + 2 * margin",
+        "id" : "D03088D4-6538-48F1-A800-9E4644AEDC99",
+        "name" : "board_l"
+      }
+    ]
+  }
+}

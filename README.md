@@ -133,6 +133,9 @@ from tens of minutes to about two.
 9. **Results.** S11 chart and table, far-field pattern if enabled, and the run
    is kept in the history so the next one can be compared against it.
 
+Or start from a finished one: [`models/`](models/README.md) has two patches, an
+LTE log-periodic array and a horn, ready to run.
+
 ---
 
 ## Features

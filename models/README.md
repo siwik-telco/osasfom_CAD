@@ -20,7 +20,7 @@ From this repository's solver, with the settings saved in the files.
 | Patch, RT5880 | −22 dB at 7.50 GHz; below −10 dB over 7.44–7.58 GHz | 7.9 dBi (gain 7.8 dBi) |
 | Patch, FR-4 | −33 dB at 2.45 GHz; below −10 dB over 2.42–2.48 GHz | 7.1 dBi (gain 4.0 dBi) |
 | LPDA | below −10 dB over 0.67–0.95, 1.00–1.26 and 1.30–2.80 GHz | 9.1 / 9.5 / 9.8 dBi at 0.8 / 2.05 / 2.6 GHz |
-| Horn | below −17 dB over 2–4 GHz | 13.3 / 16.0 / 17.9 dBi at 2 / 3 / 4 GHz |
+| Horn | below −17 dB over 2–4 GHz | 13.3 / 16.0 / 17.9 dBi at 2 / 3 / 4 GHz (efficiency 98–101 %) |
 
 On a mesh of 30 cells per wavelength instead of 20, both patch resonances move
 by about 0.5 % or less.
@@ -45,17 +45,11 @@ so the inside makes no difference. The scale factor is called `tau_d` because
 The dipole count does not follow the variables. `n_required` shows how many the
 band needs; add or remove dipoles if it moves far from 16.
 
-Expect a run of several minutes. The solver first spends about a minute building
-the grid, and the window does not respond until that is done.
+Expect a run of several minutes.
 
 **Horn.** The usual range of WR-340 is 2.2–3.3 GHz. It covers 2–4 GHz here
 because the port drives a pure TE₁₀ mode into a symmetric horn, which does not
 excite the next modes. A coaxial probe would.
-
-Read **directivity**, not gain, for this model. The reported gain and efficiency
-come out about 27 dB too low, because the power of a waveguide port is not yet
-multiplied by the guide's cross-section. S11 and the pattern shape are not
-affected.
 
 The flare walls are slanted, so they are built on the grid as steps. Keep `wall`
 above about 1.3 cells, or refine the mesh when making it thinner.

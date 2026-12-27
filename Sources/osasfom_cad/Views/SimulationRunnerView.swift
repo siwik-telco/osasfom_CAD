@@ -119,7 +119,7 @@ struct SimulationRunnerView: View {
         !runner.isRunning
             && document.resolved.errorCount == 0
             && document.resolved.simulation.domain != nil
-            && document.resolved.simulation.ports.contains { $0.kind == .lumped && $0.isExcited }
+            && document.resolved.simulation.ports.contains(where: \.isExcited)
     }
 
     private var disabledReason: String {
@@ -129,8 +129,8 @@ struct SimulationRunnerView: View {
         if document.resolved.simulation.domain == nil {
             return "No computational domain — add a visible body, or set manual domain bounds."
         }
-        if !document.resolved.simulation.ports.contains(where: { $0.kind == .lumped && $0.isExcited }) {
-            return "Add an excited lumped port to compute a return loss."
+        if !document.resolved.simulation.ports.contains(where: \.isExcited) {
+            return "Add an excited port to compute a return loss."
         }
         return ""
     }

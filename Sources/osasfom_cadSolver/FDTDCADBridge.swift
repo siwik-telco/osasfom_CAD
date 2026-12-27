@@ -597,6 +597,10 @@ public final class CADMaterialProvider: MaterialProvider {
     }
 
     private let entries: [Entry] // highest priority first
+    /// `entries` without the conductors, same order. The averaging asks for the
+    /// material under the metal some thirty times per cell; walking every
+    /// conductor each time made an antenna of 35 tubes take a minute to set up.
+    private let nonConductors: [Entry]
     /// The conductors' bounding boxes, which answer "not metal" for nearly
     /// every edge in a model without testing a single shape.
     private let conductorBounds: [BodyBounds]
@@ -638,6 +642,7 @@ public final class CADMaterialProvider: MaterialProvider {
                 return lhs.body.orderIndex > rhs.body.orderIndex
             }
         self.entries = entries
+        self.nonConductors = entries.filter { !$0.isConductor }
         self.conductorBounds = entries.filter(\.isConductor).map(\.body.axisAlignedBounds)
         self.unit = unit
     }
@@ -662,7 +667,7 @@ public final class CADMaterialProvider: MaterialProvider {
         matType: Int
     ) -> Double {
         let point = projectPoint(coords)
-        guard let hit = entries.first(where: { !$0.isConductor && contains($0.body, point: point) }) else {
+        guard let hit = nonConductors.first(where: { contains($0.body, point: point) }) else {
             return backgroundValue(matType: matType)
         }
         return value(of: hit.material, matType: matType)
@@ -996,6 +1001,16 @@ public protocol PortRecorder: AnyObject {
     var voltage: [Double] { get }
     var current: [Double] { get }
     func referenceImpedance(atHertz hertz: Double) -> Double?
+    /// What turns ½ Re(`voltage` · `current`*) into watts.
+    ///
+    /// One for a lumped port, whose waveforms are volts and amperes. A
+    /// waveguide's are field amplitudes, V/m and A/m, so their product is a
+    /// power *density* and still has to be integrated over the guide.
+    var powerArea: Double { get }
+}
+
+extension PortRecorder {
+    public var powerArea: Double { 1 }
 }
 
 // MARK: - 4a. Lumped port
@@ -1308,6 +1323,10 @@ public final class WaveguidePortExtension: EngineExtension, PortRecorder {
     private let probe: [Sample]
     /// Σ weight² over `probe`, the denominator of the mode-overlap projection.
     private let weightNorm: Double
+    /// ∫ profile² dA over the probe plane, square metres: a·b/2 for a TE_m0
+    /// mode. Summed over the cells the probe reads, so it is the area the
+    /// solver's own mode fills however the mesh divides the guide.
+    public let powerArea: Double
     private let cutoffHertz: Double
     /// √(µ/ε) of whatever fills the guide — the plane-wave impedance the
     /// modal impedance is derived from.
@@ -1351,6 +1370,7 @@ public final class WaveguidePortExtension: EngineExtension, PortRecorder {
         self.drive = drive
         self.probe = probe
         self.weightNorm = probe.reduce(0) { $0 + $1.weight * $1.weight }
+        self.powerArea = probe.reduce(0) { $0 + $1.weight * $1.weight * $1.eLength * $1.hLength }
         self.cutoffHertz = cutoffHertz
         self.mediumImpedance = mediumImpedance
         self.orientation = isReversed ? -1 : 1
@@ -1636,12 +1656,14 @@ public enum PortSpectrum {
         dft(time: port.currentTimeSeconds, values: port.current, atHertz: f)
     }
 
-    /// Power the port delivers into the structure, ½ Re(V · I*). `nil` when it
-    /// comes out zero or negative, which leaves nothing to normalise by.
+    /// Power the port delivers into the structure, ½ Re(V · I*), taken over the
+    /// guide's cross-section for a waveguide port (see
+    /// `PortRecorder.powerArea`). `nil` when it comes out zero or negative,
+    /// which leaves nothing to normalise by.
     static func acceptedPower(_ port: PortRecorder, atHertz f: Double) -> Double? {
         let v = voltage(port, atHertz: f)
         let i = current(port, atHertz: f)
-        let power = 0.5 * (v.real * i.real + v.imag * i.imag)
+        let power = 0.5 * (v.real * i.real + v.imag * i.imag) * port.powerArea
         return power > 0 ? power : nil
     }
 
@@ -2297,66 +2319,9 @@ public final class SimulationRunner: ObservableObject {
         }
 
         op.extensionFactories = factories
-        op.calcECOperator()
-
-        // Surface-field recording, when asked for. Unlike every other
-        // extension this one is built *after* `calcECOperator()`, because it
-        // finds the model's surface by reading back which edges that call
-        // decided were metal — before it, the whole grid still looks like
-        // free space. Registering it here is safe: the factories are only
-        // invoked by `Engine.make` below.
-        //
-        // Also before `applyHardWallBoundaries`, which zeroes the edges on a
-        // hard-walled domain face. Those would otherwise read as metal and
-        // paper the inside of the domain with a map of the boundary
-        // condition; the margin below excludes them anyway, and doing both
-        // costs nothing.
-        let surfaceFieldFrequencies = setup.surfaceFields.effectiveFrequencies(in: setup.frequency)
-        var surfaceFieldRecorder: SurfaceFieldRecorder?
-        var pendingSurfaceFieldWarning: String?
-        if !surfaceFieldFrequencies.isEmpty {
-            let surface = SurfaceFieldRecorder.makeSurface(
-                op: op,
-                marginCells: setup.boundaries.pmlCellCount + 1,
-                maximumSampleCount: setup.surfaceFields.effectiveMaximumSampleCount
-            )
-            if surface.samples.isEmpty {
-                pendingSurfaceFieldWarning = """
-                    No surface to record fields on: the model has no conducting surface this mesh \
-                    resolves. Surface fields are read off the metal the solver actually contains, so a \
-                    model of only dielectrics — or one whose metal is thinner than a cell — has none. \
-                    Check the bodies' materials, and refine the mesh around them.
-                    """
-            } else {
-                let recorder = SurfaceFieldRecorder(
-                    name: "SurfaceFields",
-                    handle: handle,
-                    op: op,
-                    surface: surface,
-                    frequenciesHertz: surfaceFieldFrequencies
-                )
-                surfaceFieldRecorder = recorder
-                op.extensionFactories.append { recorder }
-
-                if let total = surface.discardedFrom, !surface.samples.isEmpty {
-                    let every = Int((Double(total) / Double(surface.samples.count)).rounded())
-                    pendingSurfaceFieldWarning = """
-                        The model's surface covers \(total.formatted()) cell faces, past the \
-                        \(setup.surfaceFields.effectiveMaximumSampleCount.formatted())-face limit, so \
-                        every \(every)th was recorded and the map is coarser than the mesh. Raise the \
-                        limit in Simulation settings to record all of it.
-                        """
-                }
-            }
-        }
-
-        applyHardWallBoundaries(op: op, boundaries: setup.boundaries)
-
-        let engine = Engine.make(op: op)
-        handle.engine = engine
 
         self.op = op
-        self.engine = engine
+        self.engine = nil
         self.ports = portExtensions
         self.gridSize = op.numLines
         self.isRunning = true
@@ -2366,7 +2331,7 @@ public final class SimulationRunner: ObservableObject {
         self.farFieldPatterns = []
         self.farFieldWarning = pendingFarFieldWarning
         self.surfaceFieldMaps = []
-        self.surfaceFieldWarning = pendingSurfaceFieldWarning
+        self.surfaceFieldWarning = nil
         self.wasStoppedEarly = false
         self.energyDecayDb = nil
         self.completionReason = nil
@@ -2390,24 +2355,6 @@ public final class SimulationRunner: ObservableObject {
             excitation: setup.excitation,
             frequency: frequency
         )
-        let dT = op.dT
-        let excitationSteps: UInt? = excitationSeconds.flatMap { seconds -> UInt? in
-            guard dT > 0 else { return nil }
-            return UInt((seconds / dT).rounded(.up))
-        }
-        let usesDecayCriterion = decayTargetDb < 0 && excitationSteps != nil
-        // The stop test compares the largest energy over at least a period of
-        // the lowest frequency, never one sample: a mode trading energy between
-        // E and H, or two modes beating, can dip for a moment, and a test that
-        // fires in that moment truncates the ring-down the spectrum is
-        // computed from.
-        let decayWindowSteps: UInt = {
-            let shortest = 3 * chunk
-            guard dT > 0, frequency.minimumHertz > 0 else { return shortest }
-            let period = (1 / (frequency.minimumHertz * dT)).rounded(.up)
-            guard period.isFinite, period < Double(UInt32.max) else { return shortest }
-            return Swift.max(shortest, UInt(period))
-        }()
         let excitedPort = resolved.simulation.ports.first(where: \.isExcited)!
         let excitedPortName = excitedPort.name
         let impedanceOhm = excitedPort.impedanceOhm
@@ -2415,7 +2362,6 @@ public final class SimulationRunner: ObservableObject {
         let portExtensionsSnapshot = portExtensions
         let farFieldSnapshot = farFieldExtension
         let farFieldAngleStep = setup.farField.effectiveAngularStepDegrees
-        let surfaceFieldSnapshot = surfaceFieldRecorder
         let variableSnapshot = resolved.variables.values
         let gridSizeForHistory = op.numLines
 
@@ -2425,6 +2371,36 @@ public final class SimulationRunner: ObservableObject {
         self.plotRange = frequency
 
         let task = Task.detached(priority: .userInitiated) { [weak self] in
+            // Seconds of work on a large model, so it belongs here with the
+            // stepping: on the main actor it froze the window.
+            let (engine, surfaceFieldSnapshot, surfaceFieldWarning) = Self.buildEngine(
+                op: op, handle: handle, setup: setup
+            )
+            await MainActor.run { [weak self] in
+                self?.engine = engine
+                self?.surfaceFieldWarning = surfaceFieldWarning
+            }
+
+            // The timestep is only known once the operator is built.
+            let dT = op.dT
+            let excitationSteps: UInt? = excitationSeconds.flatMap { seconds -> UInt? in
+                guard dT > 0 else { return nil }
+                return UInt((seconds / dT).rounded(.up))
+            }
+            let usesDecayCriterion = decayTargetDb < 0 && excitationSteps != nil
+            // The stop test compares the largest energy over at least a period of
+            // the lowest frequency, never one sample: a mode trading energy between
+            // E and H, or two modes beating, can dip for a moment, and a test that
+            // fires in that moment truncates the ring-down the spectrum is
+            // computed from.
+            let decayWindowSteps: UInt = {
+                let shortest = 3 * chunk
+                guard dT > 0, frequency.minimumHertz > 0 else { return shortest }
+                let period = (1 / (frequency.minimumHertz * dT)).rounded(.up)
+                guard period.isFinite, period < Double(UInt32.max) else { return shortest }
+                return Swift.max(shortest, UInt(period))
+            }()
+
             var done: UInt = 0
             var stopped = false
             var peakEnergy = 0.0
@@ -2560,6 +2536,77 @@ public final class SimulationRunner: ObservableObject {
         return task
     }
 
+    /// Builds the operator's coefficients and the engine that steps them: all
+    /// the expensive setup, and nothing that can refuse a run.
+    ///
+    /// Also returns the surface-field recorder, when one was asked for, and
+    /// what the user should know about it.
+    nonisolated private static func buildEngine(
+        op: Operator,
+        handle: EngineHandle,
+        setup: SimulationSetup
+    ) -> (engine: Engine, surfaceFields: SurfaceFieldRecorder?, warning: String?) {
+        op.calcECOperator()
+
+        // Surface-field recording, when asked for. Unlike every other
+        // extension this one is built *after* `calcECOperator()`, because it
+        // finds the model's surface by reading back which edges that call
+        // decided were metal — before it, the whole grid still looks like
+        // free space. Registering it here is safe: the factories are only
+        // invoked by `Engine.make` below.
+        //
+        // Also before `applyHardWallBoundaries`, which zeroes the edges on a
+        // hard-walled domain face. Those would otherwise read as metal and
+        // paper the inside of the domain with a map of the boundary
+        // condition; the margin below excludes them anyway, and doing both
+        // costs nothing.
+        let surfaceFieldFrequencies = setup.surfaceFields.effectiveFrequencies(in: setup.frequency)
+        var surfaceFieldRecorder: SurfaceFieldRecorder?
+        var pendingSurfaceFieldWarning: String?
+        if !surfaceFieldFrequencies.isEmpty {
+            let surface = SurfaceFieldRecorder.makeSurface(
+                op: op,
+                marginCells: setup.boundaries.pmlCellCount + 1,
+                maximumSampleCount: setup.surfaceFields.effectiveMaximumSampleCount
+            )
+            if surface.samples.isEmpty {
+                pendingSurfaceFieldWarning = """
+                    No surface to record fields on: the model has no conducting surface this mesh \
+                    resolves. Surface fields are read off the metal the solver actually contains, so a \
+                    model of only dielectrics — or one whose metal is thinner than a cell — has none. \
+                    Check the bodies' materials, and refine the mesh around them.
+                    """
+            } else {
+                let recorder = SurfaceFieldRecorder(
+                    name: "SurfaceFields",
+                    handle: handle,
+                    op: op,
+                    surface: surface,
+                    frequenciesHertz: surfaceFieldFrequencies
+                )
+                surfaceFieldRecorder = recorder
+                op.extensionFactories.append { recorder }
+
+                if let total = surface.discardedFrom, !surface.samples.isEmpty {
+                    let every = Int((Double(total) / Double(surface.samples.count)).rounded())
+                    pendingSurfaceFieldWarning = """
+                        The model's surface covers \(total.formatted()) cell faces, past the \
+                        \(setup.surfaceFields.effectiveMaximumSampleCount.formatted())-face limit, so \
+                        every \(every)th was recorded and the map is coarser than the mesh. Raise the \
+                        limit in Simulation settings to record all of it.
+                        """
+                }
+            }
+        }
+
+        applyHardWallBoundaries(op: op, boundaries: setup.boundaries)
+
+        let engine = Engine.make(op: op)
+        handle.engine = engine
+
+        return (engine, surfaceFieldRecorder, pendingSurfaceFieldWarning)
+    }
+
     /// Turns the recorded surface into one pattern per frequency.
     ///
     /// Accepted power and reflection come from the excited port at the same
@@ -2642,8 +2689,8 @@ public final class SimulationRunner: ObservableObject {
 
     /// Applies `wallFaces` to the operator, after `calcECOperator()` and
     /// before the engine is built.
-    private func applyHardWallBoundaries(op: Operator, boundaries: BoundarySettings) {
-        let walls = Self.wallFaces(boundaries)
+    nonisolated private static func applyHardWallBoundaries(op: Operator, boundaries: BoundarySettings) {
+        let walls = wallFaces(boundaries)
         op.applyElectricBC(walls.electric)
         op.applyMagneticBC(walls.magnetic)
     }

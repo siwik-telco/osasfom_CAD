@@ -153,6 +153,79 @@ final class WaveguidePortTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(port.referenceImpedance(atHertz: 10e9)), expected, accuracy: 1e-6)
     }
 
+    // MARK: - Power
+
+    /// The port records field amplitudes, so its power needs the area the mode
+    /// fills: a·b/2 for TE10. Without it a horn's gain read 27 dB low.
+    func testPowerAreaIsHalfTheCrossSection() throws {
+        let plan = try plan(makeState())
+        let port = WaveguidePortExtension(
+            name: "t", handle: EngineHandle(),
+            eIndex: plan.eIndex, hIndex: plan.hIndex, drive: plan.drive, probe: plan.probe,
+            cutoffHertz: plan.cutoffHertz, mediumImpedance: plan.mediumImpedance,
+            isReversed: false, excitation: Excitation(waveform: .gaussianPulse),
+            frequency: FrequencyRange(minimumHertz: 8e9, maximumHertz: 12e9),
+            isExcited: true, amplitude: 1, dT: { 1e-12 }
+        )
+        let expected = a * b / 2 * 1e-6
+        XCTAssertEqual(port.powerArea, expected, accuracy: expected * 0.01)
+    }
+
+    /// A lossless guide open to free space radiates exactly what its port says
+    /// it accepted. The two numbers share nothing: one is the port's V and I,
+    /// the other the fields on a box around the whole model.
+    @MainActor
+    func testOpenEndedGuideRadiatesThePowerItsPortAccepts() async throws {
+        let wall = 2.0, length = 40.0
+        let x = a / 2, y = b / 2
+        func plate(_ name: String, _ lower: Vec3, _ upper: Vec3) -> CADBody {
+            CADBody(
+                name: name,
+                primitive: .box(BoxSpec(
+                    beginX: Expression(lower.x), endX: Expression(upper.x),
+                    beginY: Expression(lower.y), endY: Expression(upper.y),
+                    beginZ: Expression(lower.z), endZ: Expression(upper.z)
+                )),
+                materialID: MaterialLibrary.pecID
+            )
+        }
+        var state = CADModelState(name: "Open WR-90", lengthUnit: .millimeter)
+        state.bodies = [
+            plate("Short", Vec3(x: -x - wall, y: -y - wall, z: -wall), Vec3(x: x + wall, y: y + wall, z: 0)),
+            plate("+X", Vec3(x: x, y: -y - wall, z: 0), Vec3(x: x + wall, y: y + wall, z: length)),
+            plate("-X", Vec3(x: -x - wall, y: -y - wall, z: 0), Vec3(x: -x, y: y + wall, z: length)),
+            plate("+Y", Vec3(x: -x, y: y, z: 0), Vec3(x: x, y: y + wall, z: length)),
+            plate("-Y", Vec3(x: -x, y: -y - wall, z: 0), Vec3(x: x, y: -y, z: length))
+        ]
+        state.simulation.frequency = FrequencyRange(minimumHertz: 8e9, maximumHertz: 12e9)
+        state.simulation.mesh = MeshSettings(cellsPerWavelength: 15)
+        state.simulation.farField = FarFieldSettings(isEnabled: true, frequenciesHertz: [9e9, 10e9, 11e9])
+        state.simulation.ports = [
+            SimulationPort(
+                name: "WG", kind: .waveguide, begin: .zero, end: .zero,
+                region: BoundsExpression(
+                    xMin: Expression(-x), xMax: Expression(x),
+                    yMin: Expression(-y), yMax: Expression(y),
+                    zMin: Expression(10), zMax: Expression(24)
+                ),
+                direction: .z
+            )
+        ]
+        let store = RunHistoryStore(
+            directory: FileManager.default.temporaryDirectory
+                .appendingPathComponent("osasfom-guide-\(UUID().uuidString)")
+        )
+        defer { store.clear(project: nil) }
+        let runner = SimulationRunner(historyStore: store)
+        await (try runner.run(document: CADDocument(state: state))).value
+
+        XCTAssertEqual(runner.farFieldPatterns.count, 3)
+        for pattern in runner.farFieldPatterns {
+            let efficiency = try XCTUnwrap(pattern.radiationEfficiency)
+            XCTAssertEqual(efficiency, 1, accuracy: 0.05, "\(pattern.hertz / 1e9) GHz")
+        }
+    }
+
     // MARK: - Rejections
 
     @MainActor

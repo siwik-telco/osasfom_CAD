@@ -488,6 +488,9 @@ JSON history kept for fifty runs.
 SceneKit, rendered on demand. Orbit, pan and zoom; ⌘0 zooms to fit. Framing is
 explicit, so an edit never moves the camera.
 
+**View ▸ Appearance** switches the whole app, viewport included, between light
+and dark, or leaves it following macOS.
+
 Toggles in the legend:
 
 - **Grid** — reference floor grid

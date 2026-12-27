@@ -11,6 +11,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Projects have tabs of their own inside the window. The system's
         // window tabs would add a second bar with a second meaning.
         NSWindow.allowsAutomaticWindowTabbing = false
+        // Before there is a window, so it does not open in one and switch.
+        AppAppearance.stored.apply()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -37,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct osasfom_cad: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var workspace = ProjectWorkspace()
+    @AppStorage(AppAppearance.storageKey) private var appearance = AppAppearance.system
 
     var body: some Scene {
         WindowGroup {
@@ -107,6 +110,20 @@ struct osasfom_cad: App {
         CommandGroup(after: .sidebar) {
             Button("Zoom to Fit") { postDocumentCommand(.zoomToFit) }
                 .keyboardShortcut("0", modifiers: .command)
+
+            Divider()
+
+            Picker("Appearance", selection: Binding(
+                get: { appearance },
+                set: { choice in
+                    appearance = choice
+                    choice.apply()
+                }
+            )) {
+                ForEach(AppAppearance.allCases) { choice in
+                    Text(choice.rawValue).tag(choice)
+                }
+            }
         }
     }
 }

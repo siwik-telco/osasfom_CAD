@@ -15,6 +15,14 @@ public final class SceneController {
     public let scene: SCNScene
     public let cameraNode: SCNNode
 
+    /// The palette everything here is drawn in. Changing it leaves the camera
+    /// and the bodies alone; what is drawn in its colours is rebuilt.
+    public var style = SceneStyle.dark {
+        didSet {
+            if style != oldValue { rebuildStyledNodes() }
+        }
+    }
+
     private let bodiesRoot = SCNNode()
     private let overlayRoot = SCNNode()
     private let gridRoot = SCNNode()
@@ -31,6 +39,7 @@ public final class SceneController {
     /// Everything that affects the material, so it is only rebuilt when needed.
     private struct Appearance: Equatable {
         var color: RGBAColor
+        var glow: NSColor
         var isSelected: Bool
         var isDoubleSided: Bool
     }
@@ -43,6 +52,7 @@ public final class SceneController {
 
     private var entries: [UUID: BodyEntry] = [:]
     private var gridConfiguration: GridConfiguration?
+    private var axesNode: SCNNode
     private var domainNode: SCNNode?
     private var farFieldNode: SCNNode?
     /// What the current far-field node was built from, so an unchanged
@@ -64,16 +74,34 @@ public final class SceneController {
     public init() {
         scene = SCNScene()
         cameraNode = Self.makeCameraNode()
+        axesNode = Self.makeAxesNode(length: Self.axesLength, style: style)
 
         scene.rootNode.addChildNode(cameraNode)
         scene.rootNode.addChildNode(Self.makeAmbientLightNode())
         scene.rootNode.addChildNode(Self.makeDirectionalLightNode())
-        scene.rootNode.addChildNode(Self.makeAxesNode(length: 60))
+        scene.rootNode.addChildNode(axesNode)
         scene.rootNode.addChildNode(gridRoot)
         scene.rootNode.addChildNode(bodiesRoot)
         scene.rootNode.addChildNode(overlayRoot)
 
         configureGrid(extent: 100, step: 10)
+    }
+
+    /// The axes and the floor grid are redrawn here. The overlays only forget
+    /// what they were built from, so the next `sync` — which knows what they
+    /// should show — makes them again. Bodies notice by themselves, through
+    /// the colours in their `Appearance`.
+    private func rebuildStyledNodes() {
+        axesNode.removeFromParentNode()
+        axesNode = Self.makeAxesNode(length: Self.axesLength, style: style)
+        scene.rootNode.addChildNode(axesNode)
+
+        if let gridConfiguration {
+            configureGrid(extent: gridConfiguration.extent, step: gridConfiguration.step)
+        }
+        domainBounds = nil
+        meshSignature = nil
+        portSignatures.removeAll()
     }
 
     // MARK: - Reconciliation
@@ -196,7 +224,8 @@ public final class SceneController {
         let signature = SceneGeometryFactory.signature(for: body)
         let isZeroThicknessSheet = body.shape.degenerateAxis != nil
         let appearance = Appearance(
-            color: material.color,
+            color: isSelected ? style.selected(material.color) : material.color,
+            glow: isSelected ? style.selectionGlow : .black,
             isSelected: isSelected,
             isDoubleSided: isZeroThicknessSheet || material.color.alpha < 1
         )
@@ -222,14 +251,14 @@ public final class SceneController {
             entry.geometryNode.geometry = SceneGeometryFactory.makeGeometry(for: body)
             entry.geometryNode.eulerAngles = SceneGeometryFactory.intrinsicRotation(for: body)
             entry.shapeSignature = signature
-            entry.appearance = Appearance(color: .neutralGray, isSelected: false, isDoubleSided: false)
+            entry.appearance = Appearance(color: .neutralGray, glow: .black, isSelected: false, isDoubleSided: false)
         }
 
         if entry.appearance != appearance {
             entry.geometryNode.geometry?.materials = [
                 SceneGeometryFactory.makeMaterial(
                     color: appearance.color,
-                    isSelected: appearance.isSelected,
+                    glow: appearance.glow,
                     isDoubleSided: appearance.isDoubleSided
                 )
             ]
@@ -252,7 +281,7 @@ public final class SceneController {
             }
             let outline = SceneGeometryFactory.makeWireBox(
                 size: outlineSize,
-                color: SceneStyle.selection,
+                color: style.selection,
                 lineWidthScale: 1.0
             )
             outline.renderingOrder = 10
@@ -285,7 +314,7 @@ public final class SceneController {
         geometryNode.geometry?.materials = [
             SceneGeometryFactory.makeMaterial(
                 color: appearance.color,
-                isSelected: appearance.isSelected,
+                glow: appearance.glow,
                 isDoubleSided: appearance.isDoubleSided
             )
         ]
@@ -304,7 +333,7 @@ public final class SceneController {
         if appearance.isSelected {
             let outline = SceneGeometryFactory.makeWireBox(
                 size: body.shape.localSize,
-                color: SceneStyle.selection
+                color: style.selection
             )
             outline.renderingOrder = 10
             node.addChildNode(outline)
@@ -355,10 +384,10 @@ public final class SceneController {
             offset += step
         }
 
-        if let node = Self.makeLineSetNode(vertices: minorVertices, color: SceneStyle.grid) {
+        if let node = Self.makeLineSetNode(vertices: minorVertices, color: style.grid) {
             gridRoot.addChildNode(node)
         }
-        if let node = Self.makeLineSetNode(vertices: majorVertices, color: SceneStyle.gridMajor) {
+        if let node = Self.makeLineSetNode(vertices: majorVertices, color: style.gridMajor) {
             gridRoot.addChildNode(node)
         }
     }
@@ -373,7 +402,7 @@ public final class SceneController {
         guard bounds != domainBounds || domainNode == nil else { return }
 
         domainNode?.removeFromParentNode()
-        let node = SceneGeometryFactory.makeWireBox(size: bounds.size, color: SceneStyle.domain)
+        let node = SceneGeometryFactory.makeWireBox(size: bounds.size, color: style.domain)
         node.position = SceneGeometryFactory.vector(bounds.center)
         node.opacity = 0.6
         overlayRoot.addChildNode(node)
@@ -398,7 +427,7 @@ public final class SceneController {
             linesPerAxis: preview.linesPerAxis,
             bounds: preview.bounds,
             focus: preview.focus,
-            color: SceneStyle.simulationMesh
+            color: style.simulationMesh
         )
         // Faded back so the geometry the mesh is wrapped around stays the
         // thing you are looking at.
@@ -432,13 +461,13 @@ public final class SceneController {
                 // in distinct colors, since voltage is measured begin->end.
                 let radius = max(port.gapLength * 0.024, 0.05)
                 container.addChildNode(
-                    SceneGeometryFactory.makeTubeNode(from: begin, to: end, radius: radius, color: SceneStyle.port)
+                    SceneGeometryFactory.makeTubeNode(from: begin, to: end, radius: radius, color: style.port)
                 )
                 container.addChildNode(
-                    SceneGeometryFactory.makeMarkerNode(at: begin, radius: radius * 2.5, color: SceneStyle.portBegin)
+                    SceneGeometryFactory.makeMarkerNode(at: begin, radius: radius * 2.5, color: style.portBegin)
                 )
                 container.addChildNode(
-                    SceneGeometryFactory.makeMarkerNode(at: end, radius: radius * 2.5, color: SceneStyle.portEnd)
+                    SceneGeometryFactory.makeMarkerNode(at: end, radius: radius * 2.5, color: style.portEnd)
                 )
             } else {
                 container.position = SceneGeometryFactory.vector(port.bounds.center)
@@ -447,7 +476,7 @@ public final class SceneController {
                 // box + direction arrow.
                 let outline = SceneGeometryFactory.makeWireBox(
                     size: port.bounds.size,
-                    color: SceneStyle.port
+                    color: style.port
                 )
                 container.addChildNode(outline)
 
@@ -455,7 +484,7 @@ public final class SceneController {
                 let sign: Double = port.isReversed ? -1 : 1
                 let tip = port.direction.unitVector * (half * sign)
                 container.addChildNode(
-                    SceneGeometryFactory.makeLineNode(from: tip * -1, to: tip, color: SceneStyle.port)
+                    SceneGeometryFactory.makeLineNode(from: tip * -1, to: tip, color: style.port)
                 )
             }
 
@@ -526,42 +555,44 @@ public final class SceneController {
         return node
     }
 
-    private static func makeAxesNode(length: Double) -> SCNNode {
+    private static let axesLength = 60.0
+
+    private static func makeAxesNode(length: Double, style: SceneStyle) -> SCNNode {
         let node = SCNNode()
         node.name = "axes"
         node.addChildNode(
             SceneGeometryFactory.makeLineNode(
                 from: .zero,
                 to: Vec3(x: length, y: 0, z: 0),
-                color: SceneStyle.axisX
+                color: style.axisX
             )
         )
         node.addChildNode(
             SceneGeometryFactory.makeLineNode(
                 from: .zero,
                 to: Vec3(x: 0, y: length, z: 0),
-                color: SceneStyle.axisY
+                color: style.axisY
             )
         )
         node.addChildNode(
             SceneGeometryFactory.makeLineNode(
                 from: .zero,
                 to: Vec3(x: 0, y: 0, z: length),
-                color: SceneStyle.axisZ
+                color: style.axisZ
             )
         )
 
         // Labels so a viewer can tell the axes apart by name, not just colour.
         let labelOffset = length * 1.06
-        let xLabel = SceneGeometryFactory.makeLabelNode(text: "X", color: SceneStyle.axisX)
+        let xLabel = SceneGeometryFactory.makeLabelNode(text: "X", color: style.axisX)
         xLabel.position = SceneGeometryFactory.vector(Vec3(x: labelOffset, y: 0, z: 0))
         node.addChildNode(xLabel)
 
-        let yLabel = SceneGeometryFactory.makeLabelNode(text: "Y", color: SceneStyle.axisY)
+        let yLabel = SceneGeometryFactory.makeLabelNode(text: "Y", color: style.axisY)
         yLabel.position = SceneGeometryFactory.vector(Vec3(x: 0, y: labelOffset, z: 0))
         node.addChildNode(yLabel)
 
-        let zLabel = SceneGeometryFactory.makeLabelNode(text: "Z", color: SceneStyle.axisZ)
+        let zLabel = SceneGeometryFactory.makeLabelNode(text: "Z", color: style.axisZ)
         zLabel.position = SceneGeometryFactory.vector(Vec3(x: 0, y: 0, z: labelOffset))
         node.addChildNode(zLabel)
 

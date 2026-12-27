@@ -35,7 +35,7 @@ struct VariablesPanelView: View {
                 .listStyle(.inset)
             }
         }
-        .background(Color(nsColor: .underPageBackgroundColor))
+        .background(Color.recessedPanel)
     }
 
     private var emptyState: some View {

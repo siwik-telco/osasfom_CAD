@@ -264,7 +264,7 @@ public enum SceneGeometryFactory {
 
     public static func makeMaterial(
         color: RGBAColor,
-        isSelected: Bool,
+        glow: NSColor,
         isDoubleSided: Bool
     ) -> SCNMaterial {
         let material = SCNMaterial()
@@ -273,9 +273,7 @@ public enum SceneGeometryFactory {
         material.metalness.contents = 0.25
         material.roughness.contents = 0.45
         material.isDoubleSided = isDoubleSided
-        material.emission.contents = isSelected
-            ? SceneStyle.selection.withAlphaComponent(0.30)
-            : NSColor.black
+        material.emission.contents = glow
         if color.alpha < 1 {
             material.transparency = CGFloat(color.alpha)
             material.blendMode = .alpha

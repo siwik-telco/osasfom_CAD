@@ -36,7 +36,7 @@ struct ProjectTabBar: View {
             .accessibilityLabel("New Tab")
         }
         .frame(height: 34)
-        .background(Color(nsColor: .underPageBackgroundColor))
+        .background(Color.recessedPanel)
     }
 
     @ViewBuilder

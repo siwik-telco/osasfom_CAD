@@ -71,7 +71,7 @@ struct WelcomeView: View {
             .padding(.bottom, 26)
         }
         .frame(width: 320)
-        .background(Color(nsColor: .underPageBackgroundColor))
+        .background(Color.recessedPanel)
     }
 
     private func actionButton(

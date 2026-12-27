@@ -27,6 +27,10 @@ struct SceneViewport: NSViewRepresentable {
     /// explicit, an edit never moves the camera.
     let frameRequestToken: Int
 
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var style: SceneStyle { colorScheme == .dark ? .dark : .light }
+
     func makeCoordinator() -> Coordinator { coordinator }
 
     func makeNSView(context: Context) -> PickingSceneView {
@@ -42,7 +46,7 @@ struct SceneViewport: NSViewRepresentable {
         view.allowsCameraControl = true
         view.autoenablesDefaultLighting = false
         view.antialiasingMode = .multisampling4X
-        view.backgroundColor = SceneStyle.background
+        view.backgroundColor = style.background
         // Rendering on demand: the old view ran a continuous 60 fps loop while
         // rebuilding the whole scene every update.
         view.rendersContinuously = false
@@ -54,6 +58,7 @@ struct SceneViewport: NSViewRepresentable {
         }
         view.isFacePicking = document.facePickRequest != nil
 
+        context.coordinator.controller.style = style
         context.coordinator.sync(
             farField: farField,
             surfaceField: surfaceField,
@@ -67,6 +72,8 @@ struct SceneViewport: NSViewRepresentable {
 
     func updateNSView(_ nsView: PickingSceneView, context: Context) {
         context.coordinator.document = document
+        nsView.backgroundColor = style.background
+        context.coordinator.controller.style = style
         context.coordinator.sync(
             farField: farField,
             surfaceField: surfaceField,

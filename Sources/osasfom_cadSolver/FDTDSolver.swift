@@ -135,11 +135,15 @@ public final class FDTDArray {
     public subscript(flat flat: Int) -> FDTDFloat {
         buffer[flat]
     }
+
+    /// The storage itself, for a kernel inside this module that walks it with
+    /// offsets of its own. Valid for as long as the array is.
+    var base: UnsafeMutablePointer<FDTDFloat> { buffer }
 }
 
 // MARK: - Engine_Extension replacement
 
-/// Protocol mirror of Engine_Extension. Extensions (PML, lumped elements,
+/// Protocol mirror of Engine_Extension. Extensions (ports, lumped elements,
 /// excitation, conducting sheet, ...) hook into the leap-frog loop at these
 /// six points, exactly like in openEMS.
 public protocol EngineExtension: AnyObject {
@@ -174,6 +178,9 @@ public final class Engine {
     public private(set) var curr: FDTDArray
 
     private var extensions: [EngineExtension] = []
+
+    /// The absorbing boundary, when the operator asks for one.
+    private var absorber: ConvolutionalPML?
 
     /// The sign tangential H takes when imaged below index 0, one per axis.
     ///
@@ -210,6 +217,7 @@ public final class Engine {
         volt = FDTDArray(name: "volt", numLines: numLines)
         curr = FDTDArray(name: "curr", numLines: numLines)
         configureWalls()
+        absorber = ConvolutionalPML(op: op)
         initExtensions()
         sortExtensionsByPriority()
     }
@@ -390,6 +398,7 @@ public final class Engine {
                 }
             }
         }
+        absorber?.correctVoltages(volt, curr: curr, plane: x)
     }
 
     /// Port of Engine::UpdateCurrents(startX, numX)
@@ -440,6 +449,7 @@ public final class Engine {
                 }
             }
         }
+        absorber?.correctCurrents(curr, volt: volt, plane: x)
     }
 
     // small helpers for tuple-position component access
@@ -609,48 +619,6 @@ public extension MaterialProvider {
 
 // MARK: - Operator  (port of operator.h / operator.cpp core)
 
-/// A graded, impedance-ratio-matched lossy layer near the domain boundary.
-///
-/// This is **not** a true PML: a real PML uses complex-frequency-shifted
-/// coordinate stretching so a plane wave sees zero reflection at any angle
-/// and frequency. This is the much older, simpler "resistive taper"
-/// technique — an electric conductivity that ramps up smoothly over the last
-/// `cellCount` cells before a boundary, with a magnetic loss set so the
-/// layer's wave impedance stays close to the background (which is what
-/// keeps normal-incidence reflection low). Oblique and low-frequency waves
-/// still reflect more than they would from a real PML, but it is a large
-/// improvement over a hard wall and is enough to identify a resonance in a
-/// return-loss sweep.
-public struct AbsorbingBoundarySettings {
-    /// `[xMin, xMax, yMin, yMax, zMin, zMax]`; true = that face is absorbing.
-    public var absorbingFaces: [Bool]
-    public var cellCount: Int
-    /// Grading exponent for the loss ramp (3 is the common PML default).
-    public var gradingOrder: Double
-    /// Electric conductivity [S/m] reached at the outermost cell, **per face**
-    /// in the same order as `absorbingFaces`.
-    ///
-    /// Per face rather than one number for the whole domain because the
-    /// optimum depends on the cell size *at that boundary*, and the six faces
-    /// routinely differ: a board meshed finely through its substrate and
-    /// coarsely out in the padding has cells an order of magnitude apart.
-    public var maxElectricLossSPerM: [Double]
-
-    public init(
-        absorbingFaces: [Bool],
-        cellCount: Int,
-        gradingOrder: Double = 3,
-        maxElectricLossSPerM: [Double]
-    ) {
-        precondition(absorbingFaces.count == 6)
-        precondition(maxElectricLossSPerM.count == 6)
-        self.absorbingFaces = absorbingFaces
-        self.cellCount = max(0, cellCount)
-        self.gradingOrder = gradingOrder
-        self.maxElectricLossSPerM = maxElectricLossSPerM
-    }
-}
-
 /// Grid + EC-coefficient generation for the Yee FDTD scheme.
 /// Geometry-specific effective-material averaging is delegated to a
 /// `MaterialProvider` (your CAD layer) instead of CSXCAD.
@@ -678,9 +646,9 @@ public final class Operator {
     public var backgroundSigma: Double = 0.0
     public var backgroundDensity: Double = 0.0
 
-    /// Graded loss layer applied near the domain boundary; `nil` disables it.
-    /// The layer only attenuates — what ends the domain behind it is the wall
-    /// `applyElectricBC` or `applyMagneticBC` puts on that face.
+    /// The perfectly matched layer inside the domain boundary; `nil` disables
+    /// it. `Engine` builds the layer from this when it starts, so none of it
+    /// shows in the update coefficients.
     public var absorbingBoundary: AbsorbingBoundarySettings?
 
     /// Faces `[xMin, xMax, yMin, yMax, zMin, zMax]` set by `applyMagneticBC`.
@@ -712,10 +680,9 @@ public final class Operator {
     private var EC_G: [[Double]] = [[], [], []]
     private var EC_L: [[Double]] = [[], [], []]
     private var EC_R: [[Double]] = [[], [], []]
-    /// Conductance from the *material* alone, without the absorbing layer or
-    /// any lumped load. `calcPEC` must judge metal on the material only: the
-    /// absorber and a port resistor both add large conductance, and treating
-    /// either as metal would wall off the boundary or short out the port.
+    /// Conductance from the *material* alone, without any lumped load.
+    /// `calcPEC` must judge metal on the material only: a port resistor adds a
+    /// large conductance, and treating it as metal would short out the port.
     private var EC_Gmaterial: [[Double]] = [[], [], []]
 
     /// Number of edges the last `calcPEC()` forced to perfect conductor.
@@ -892,22 +859,9 @@ public final class Operator {
         let delta2 = getEdgeLength(ny, pos, dualMesh: true)
         let area2  = getEdgeArea(ny, pos, dualMesh: true)
         let L = delta2 != 0 ? effMat.mue   * area2 / delta2 : 0
-        var R = delta2 != 0 ? effMat.sigma * area2 / delta2 : 0
+        let R = delta2 != 0 ? effMat.sigma * area2 / delta2 : 0
 
         let materialG = G
-
-        let absorbingSigmaE = absorbingLoss(direction: ny, pos: pos)
-        if absorbingSigmaE > 0 {
-            if delta1 != 0 { G += absorbingSigmaE * area1 / delta1 }
-            // Matched-layer condition in the *local* medium: σ_m/µ = σ_e/ε.
-            // Using vacuum's µ0/ε0 regardless, as this did, leaves the layer
-            // mismatched everywhere a dielectric reaches the boundary — and a
-            // substrate usually does, since it runs to the domain edge.
-            if delta2 != 0, effMat.eps > 0 {
-                let sigmaM = absorbingSigmaE * effMat.mue / effMat.eps
-                R += sigmaM * area2 / delta2
-            }
-        }
 
         // A literal two-terminal resistor across this exact edge contributes
         // its conductance (1/ohms) directly — no area/length scaling, unlike
@@ -917,42 +871,6 @@ public final class Operator {
         }
 
         return (C, G, L, R, materialG)
-    }
-
-    /// Graded electric/magnetic loss from `absorbingBoundary`, evaluated at
-    /// one Yee edge. The magnetic loss is scaled by µ0/ε0 relative to the
-    /// electric one (the classic loss-matching condition) so the layer's
-    /// wave impedance stays close to free space, keeping normal-incidence
-    /// reflection low despite this not being a true PML.
-    /// Electric conductivity of the absorbing layer at one edge, S/m.
-    ///
-    /// The magnetic counterpart is *not* returned: the matched-layer condition
-    /// is `σ_m = σ_e · µ/ε` in the **local** medium, and the local ε and µ are
-    /// only known where the effective material has been averaged. Returning a
-    /// magnetic loss computed from vacuum here is what made the layer
-    /// mismatched wherever a substrate ran into it.
-    private func absorbingLoss(direction: Int, pos: (Int, Int, Int)) -> Double {
-        guard let settings = absorbingBoundary, settings.cellCount > 0 else { return 0 }
-
-        var sigmaE = 0.0
-        let coords = [pos.0, pos.1, pos.2]
-        for dim in 0..<3 {
-            let count = numLinesFor(dim)
-            let distanceFromMin = coords[dim]
-            let distanceFromMax = count - 1 - coords[dim]
-
-            // Each face carries its own peak conductivity, so the ramp is
-            // scaled by that face's optimum rather than a domain-wide one.
-            if settings.absorbingFaces[2 * dim], distanceFromMin < settings.cellCount {
-                let x = Double(settings.cellCount - distanceFromMin) / Double(settings.cellCount)
-                sigmaE = max(sigmaE, settings.maxElectricLossSPerM[2 * dim] * pow(x, settings.gradingOrder))
-            }
-            if settings.absorbingFaces[2 * dim + 1], distanceFromMax < settings.cellCount {
-                let x = Double(settings.cellCount - distanceFromMax) / Double(settings.cellCount)
-                sigmaE = max(sigmaE, settings.maxElectricLossSPerM[2 * dim + 1] * pow(x, settings.gradingOrder))
-            }
-        }
-        return sigmaE
     }
 
     /// Port of Operator::Calc_EffMatPos -> dispatches to quarter-cell / cell-center averaging
@@ -1460,7 +1378,7 @@ public final class Operator {
     @inline(__always) public func getIV(_ n: Int, _ x: Int, _ y: Int, _ z: Int) -> FDTDFloat { iv.get(n, x, y, z) }
 
     /// Hook for your CAD/extension system to inject EngineExtension instances
-    /// (PML, excitation, lumped elements, ...). Wire this to your existing
+    /// (excitation, lumped elements, recorders, ...). Wire this to your existing
     /// Operator_Extension-equivalent registry.
     public var extensionFactories: [() -> EngineExtension] = []
     func makeEngineExtensions() -> [EngineExtension] {

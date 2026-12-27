@@ -26,21 +26,67 @@ public final class NearFieldToFarFieldExtension: EngineExtension {
         let gridPos: (Int, Int, Int)
     }
 
-    /// Accumulated Fourier coefficients, one array per frequency, indexed by
-    /// cell. Tangential components are stored in the face's own (t1, t2)
-    /// frame, which keeps the cross products below trivial.
-    fileprivate struct Accumulator {
-        var eT1Re: [Double], eT1Im: [Double]
-        var eT2Re: [Double], eT2Im: [Double]
-        var hT1Re: [Double], hT1Im: [Double]
-        var hT2Re: [Double], hT2Im: [Double]
+    /// Where one cell's four tangential fields come from, as indices into the
+    /// recorded edges.
+    ///
+    /// On a Yee grid no two of them share a point. Around the cell's centre,
+    /// E_t1 lies half a cell to either side along t2, E_t2 the same along t1,
+    /// and H both half a cell to the side *and* half a cell above or below the
+    /// surface. Reading one edge of each and calling it the centre, as this
+    /// used to, offsets the currents against each other by half a cell — in the
+    /// same absolute direction on every face, so opposite faces were wrong in
+    /// opposite ways. A dipole's pattern came out 1.2 dB stronger on one side
+    /// than the other. Averaging the edges that surround the centre puts all
+    /// four there, exactly, on a graded mesh as well.
+    private struct Stencil {
+        /// Mean of two.
+        let e1: (Int, Int), e2: (Int, Int)
+        /// Mean of two above the surface, then two below it.
+        let h1: (Int, Int, Int, Int), h2: (Int, Int, Int, Int)
+        /// Weight of the pair above: the nearer pair, in the thinner cell,
+        /// counts for more.
+        let upperShare: Double
+    }
 
-        init(cellCount: Int) {
-            let zeros = [Double](repeating: 0, count: cellCount)
-            eT1Re = zeros; eT1Im = zeros
-            eT2Re = zeros; eT2Im = zeros
-            hT1Re = zeros; hT1Im = zeros
-            hT2Re = zeros; hT2Im = zeros
+    /// One Yee edge read every step.
+    private struct Edge {
+        let offset: Int
+        /// 1/length. The grid stores E·dl and H·dl; the integral wants E and H.
+        let scale: Double
+    }
+
+    /// Running DFT of every recorded edge at one frequency.
+    ///
+    /// Edges rather than cells: neighbouring cells share them, and averaging is
+    /// linear, so it can wait until the run is over instead of being repeated
+    /// every timestep.
+    private struct Accumulator {
+        var eRe: [Double], eIm: [Double]
+        var hRe: [Double], hIm: [Double]
+
+        init(electricCount: Int, magneticCount: Int) {
+            eRe = [Double](repeating: 0, count: electricCount)
+            eIm = eRe
+            hRe = [Double](repeating: 0, count: magneticCount)
+            hIm = hRe
+        }
+
+        /// One timestep's contribution.
+        mutating func accumulate(
+            electric: [Edge], magnetic: [Edge], engine: Engine,
+            eCos: Double, eSin: Double, hCos: Double, hSin: Double
+        ) {
+            let volt = engine.volt, curr = engine.curr
+            for (index, edge) in electric.enumerated() {
+                let value = volt[flat: edge.offset]
+                eRe[index] += value * eCos
+                eIm[index] += value * eSin
+            }
+            for (index, edge) in magnetic.enumerated() {
+                let value = curr[flat: edge.offset]
+                hRe[index] += value * hCos
+                hIm[index] += value * hSin
+            }
         }
     }
 
@@ -50,7 +96,10 @@ public final class NearFieldToFarFieldExtension: EngineExtension {
     private unowned let op: Operator
     let cells: [Cell]
     public let frequenciesHertz: [Double]
-    fileprivate var accumulators: [Accumulator]
+    private let stencils: [Stencil]
+    private let electricEdges: [Edge]
+    private let magneticEdges: [Edge]
+    private var accumulators: [Accumulator]
     private var stepIndex = 0
 
     /// Read from the operator rather than captured at init: the extension is
@@ -72,7 +121,70 @@ public final class NearFieldToFarFieldExtension: EngineExtension {
         self.op = op
         self.cells = cells
         self.frequenciesHertz = frequenciesHertz
-        self.accumulators = frequenciesHertz.map { _ in Accumulator(cellCount: cells.count) }
+
+        var electric = EdgeList(), magnetic = EdgeList()
+        self.stencils = cells.map { Self.stencil(for: $0, op: op, electric: &electric, magnetic: &magnetic) }
+        self.electricEdges = electric.edges
+        self.magneticEdges = magnetic.edges
+        self.accumulators = frequenciesHertz.map { _ in
+            Accumulator(electricCount: electric.edges.count, magneticCount: magnetic.edges.count)
+        }
+    }
+
+    /// Collects edges, giving each one a single index however many cells use it.
+    private struct EdgeList {
+        private(set) var edges: [Edge] = []
+        private var indices: [Int: Int] = [:]
+
+        mutating func index(_ component: Int, _ pos: (Int, Int, Int), op: Operator, dualMesh: Bool) -> Int {
+            let offset = FDTDArray.offset(numLines: op.numLines, component, pos.0, pos.1, pos.2)
+            if let known = indices[offset] { return known }
+            let length = op.getEdgeLength(component, pos, dualMesh: dualMesh)
+            indices[offset] = edges.count
+            edges.append(Edge(offset: offset, scale: length > 0 ? 1 / length : 0))
+            return edges.count - 1
+        }
+    }
+
+    private static func stencil(
+        for cell: Cell,
+        op: Operator,
+        electric: inout EdgeList,
+        magnetic: inout EdgeList
+    ) -> Stencil {
+        let n = cell.normalAxis, t1 = (n + 1) % 3, t2 = (n + 2) % 3
+        let here = cell.gridPos
+        let below = moved(here, along: n, by: -1)
+
+        func e(_ component: Int, _ pos: (Int, Int, Int)) -> Int {
+            electric.index(component, pos, op: op, dualMesh: false)
+        }
+        func h(_ component: Int, _ pos: (Int, Int, Int)) -> Int {
+            magnetic.index(component, pos, op: op, dualMesh: true)
+        }
+        let cellAbove = op.getEdgeLength(n, here), cellBelow = op.getEdgeLength(n, below)
+
+        return Stencil(
+            e1: (e(t1, here), e(t1, moved(here, along: t2, by: 1))),
+            e2: (e(t2, here), e(t2, moved(here, along: t1, by: 1))),
+            h1: (
+                h(t1, here), h(t1, moved(here, along: t1, by: 1)),
+                h(t1, below), h(t1, moved(below, along: t1, by: 1))
+            ),
+            h2: (
+                h(t2, here), h(t2, moved(here, along: t2, by: 1)),
+                h(t2, below), h(t2, moved(below, along: t2, by: 1))
+            ),
+            upperShare: cellBelow / (cellAbove + cellBelow)
+        )
+    }
+
+    private static func moved(_ pos: (Int, Int, Int), along axis: Int, by delta: Int) -> (Int, Int, Int) {
+        switch axis {
+        case 0: return (pos.0 + delta, pos.1, pos.2)
+        case 1: return (pos.0, pos.1 + delta, pos.2)
+        default: return (pos.0, pos.1, pos.2 + delta)
+        }
     }
 
     // MARK: - Recording
@@ -95,16 +207,16 @@ public final class NearFieldToFarFieldExtension: EngineExtension {
             let cosine = cos(phase) * timeStepSeconds
             let sine = sin(phase) * timeStepSeconds
 
-            // H trails E by half a timestep in a leap-frog update. The
-            // resulting phase error is tiny at a typical FDTD step (well
-            // under a degree), but it costs one rotation to remove rather
-            // than leaving a known bias in the E/H balance.
+            // H is half a timestep ahead of E here, straight after the
+            // current update. The resulting phase error is tiny at a typical
+            // FDTD step (well under a degree), but it costs one rotation to
+            // remove rather than leaving a known bias in the E/H balance.
             let halfStep = -Double.pi * frequency * timeStepSeconds
             let hCos = cos(phase + halfStep) * timeStepSeconds
             let hSin = sin(phase + halfStep) * timeStepSeconds
 
             accumulators[frequencyIndex].accumulate(
-                cells: cells, engine: engine, op: op,
+                electric: electricEdges, magnetic: magneticEdges, engine: engine,
                 eCos: cosine, eSin: sine, hCos: hCos, hSin: hSin
             )
         }
@@ -214,25 +326,38 @@ public final class NearFieldToFarFieldExtension: EngineExtension {
         electric.reserveCapacity(cells.count)
         magnetic.reserveCapacity(cells.count)
 
-        for (index, cell) in cells.enumerated() {
+        func electricField(_ values: [Double], _ edges: (Int, Int)) -> Double {
+            (values[edges.0] * electricEdges[edges.0].scale
+                + values[edges.1] * electricEdges[edges.1].scale) / 2
+        }
+        func magneticField(_ values: [Double], _ edges: (Int, Int, Int, Int), _ upperShare: Double) -> Double {
+            let above = values[edges.0] * magneticEdges[edges.0].scale
+                + values[edges.1] * magneticEdges[edges.1].scale
+            let below = values[edges.2] * magneticEdges[edges.2].scale
+                + values[edges.3] * magneticEdges[edges.3].scale
+            return (upperShare * above + (1 - upperShare) * below) / 2
+        }
+
+        for (cell, stencil) in zip(cells, stencils) {
             let t1 = (cell.normalAxis + 1) % 3
             let t2 = (cell.normalAxis + 2) % 3
             let sign = cell.normalSign
+            let share = stencil.upperShare
 
             var jRe = Vec3.zero, jIm = Vec3.zero
             var mRe = Vec3.zero, mIm = Vec3.zero
 
             // J = n̂ × H = H_t1 ê_t2 − H_t2 ê_t1
-            jRe[axis(t2)] = sign * a.hT1Re[index]
-            jRe[axis(t1)] = -sign * a.hT2Re[index]
-            jIm[axis(t2)] = sign * a.hT1Im[index]
-            jIm[axis(t1)] = -sign * a.hT2Im[index]
+            jRe[axis(t2)] = sign * magneticField(a.hRe, stencil.h1, share)
+            jRe[axis(t1)] = -sign * magneticField(a.hRe, stencil.h2, share)
+            jIm[axis(t2)] = sign * magneticField(a.hIm, stencil.h1, share)
+            jIm[axis(t1)] = -sign * magneticField(a.hIm, stencil.h2, share)
 
             // M = −n̂ × E = E_t2 ê_t1 − E_t1 ê_t2
-            mRe[axis(t1)] = sign * a.eT2Re[index]
-            mRe[axis(t2)] = -sign * a.eT1Re[index]
-            mIm[axis(t1)] = sign * a.eT2Im[index]
-            mIm[axis(t2)] = -sign * a.eT1Im[index]
+            mRe[axis(t1)] = sign * electricField(a.eRe, stencil.e2)
+            mRe[axis(t2)] = -sign * electricField(a.eRe, stencil.e1)
+            mIm[axis(t1)] = sign * electricField(a.eIm, stencil.e2)
+            mIm[axis(t2)] = -sign * electricField(a.eIm, stencil.e1)
 
             electric.append(ComplexVec3(real: jRe, imaginary: jIm))
             magnetic.append(ComplexVec3(real: mRe, imaginary: mIm))
@@ -255,42 +380,6 @@ struct ComplexVec3 {
     var real: Vec3
     var imaginary: Vec3
 }
-
-private extension NearFieldToFarFieldExtension.Accumulator {
-    /// One timestep's contribution to the running DFT of every surface cell.
-    mutating func accumulate(
-        cells: [NearFieldToFarFieldExtension.Cell],
-        engine: Engine,
-        op: Operator,
-        eCos: Double, eSin: Double,
-        hCos: Double, hSin: Double
-    ) {
-        for (index, cell) in cells.enumerated() {
-            let t1 = (cell.normalAxis + 1) % 3
-            let t2 = (cell.normalAxis + 2) % 3
-            let pos = cell.gridPos
-
-            // volt is E integrated along an edge, curr is H along the dual
-            // edge — divide by the respective lengths to recover field
-            // strengths the radiation integral can use.
-            let e1Length = op.getEdgeLength(t1, pos)
-            let e2Length = op.getEdgeLength(t2, pos)
-            let h1Length = op.getEdgeLength(t1, pos, dualMesh: true)
-            let h2Length = op.getEdgeLength(t2, pos, dualMesh: true)
-
-            let e1 = e1Length > 0 ? engine.getVolt(t1, pos.0, pos.1, pos.2) / e1Length : 0
-            let e2 = e2Length > 0 ? engine.getVolt(t2, pos.0, pos.1, pos.2) / e2Length : 0
-            let h1 = h1Length > 0 ? engine.getCurr(t1, pos.0, pos.1, pos.2) / h1Length : 0
-            let h2 = h2Length > 0 ? engine.getCurr(t2, pos.0, pos.1, pos.2) / h2Length : 0
-
-            eT1Re[index] += e1 * eCos; eT1Im[index] += e1 * eSin
-            eT2Re[index] += e2 * eCos; eT2Im[index] += e2 * eSin
-            hT1Re[index] += h1 * hCos; hT1Im[index] += h1 * hSin
-            hT2Re[index] += h2 * hCos; hT2Im[index] += h2 * hSin
-        }
-    }
-}
-
 
 // MARK: - Surface construction
 

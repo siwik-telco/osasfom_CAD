@@ -75,10 +75,18 @@ final class FarFieldRunTests: XCTestCase {
         XCTAssertEqual(try value(at: 0), 0, accuracy: 0.6, "broadside is the peak")
         XCTAssertLessThan(try value(at: 90), -12, "along the wire must be a deep null")
 
-        // Directivity of a half-wave dipole is 2.15 dBi. A coarse grid with an
-        // approximate absorbing layer will not nail that, but it should be in
-        // the right neighbourhood rather than an order out.
-        XCTAssertEqual(pattern.peakDirectivityDbi, 2.15, accuracy: 2.0)
+        // Directivity of a half-wave dipole is 2.15 dBi.
+        XCTAssertEqual(pattern.peakDirectivityDbi, 2.15, accuracy: 0.15)
+
+        // The antenna and its mesh are mirror images about every axis, so the
+        // pattern has to be too. It used to lean 1.2 dB to one side, because E
+        // and H were read half a cell apart and treated as one point.
+        XCTAssertEqual(try value(at: 180), try value(at: 0), accuracy: 0.01, "+x against −x")
+        XCTAssertEqual(try value(at: 270), try value(at: 90), accuracy: 0.01, "+y against −y")
+        let elevation = pattern.cut(atPhiDegrees: 0, quantity: .normalized)
+        let up = try XCTUnwrap(elevation.points.min { abs($0.angleDegrees) < abs($1.angleDegrees) })
+        let down = try XCTUnwrap(elevation.points.max { abs($0.angleDegrees) < abs($1.angleDegrees) })
+        XCTAssertEqual(up.decibels, down.decibels, accuracy: 0.01, "+z against −z")
     }
 
     func testFarFieldIsNotRecordedUnlessAskedFor() async throws {
@@ -117,10 +125,10 @@ final class FarFieldRunTests: XCTestCase {
         // to come back out through the far-field surface. The two powers are
         // measured independently, so this checks the whole chain at once.
         let efficiency = try XCTUnwrap(pattern.radiationEfficiency)
-        XCTAssertEqual(efficiency, 1, accuracy: FarFieldPattern.powerBalanceTolerance)
+        XCTAssertEqual(efficiency, 1, accuracy: 0.01)
         XCTAssertFalse(pattern.exceedsPowerBalance)
         XCTAssertEqual(
-            try XCTUnwrap(pattern.peakGainDbi), pattern.peakDirectivityDbi, accuracy: 0.25,
+            try XCTUnwrap(pattern.peakGainDbi), pattern.peakDirectivityDbi, accuracy: 0.05,
             "and gain tracks directivity"
         )
     }

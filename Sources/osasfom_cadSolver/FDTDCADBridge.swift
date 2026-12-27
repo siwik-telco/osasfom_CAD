@@ -26,7 +26,7 @@
 // Uwaga: to jest działający szkielet, nie 1:1 port pełnej fizyki portów
 // openEMS. Wystarcza do pierwszych uruchomień (np. patch antena ze
 // starterDocument) i do dalszego dopracowania (dokładniejszy port
-// rezystancyjny, PML jako EngineExtension, uśrednianie brzegów PEC).
+// rezystancyjny, uśrednianie brzegów PEC).
 //
 
 import Foundation
@@ -1253,14 +1253,9 @@ extension LumpedPortExtension {
 /// The port still belongs at the end of a guide with an absorbing boundary
 /// behind it, so the backward wave leaves rather than returning later.
 ///
-/// **Accuracy caveat.** `absorbingBoundary` here is a graded lossy layer tuned
-/// for free-space plane waves, and a guided mode is neither: its wave
-/// impedance is `Z_TE`, not `η`, and its phase velocity is above c. The layer
-/// therefore reflects part of the mode, most near cutoff. The standing wave
-/// that produces is real, and this port reports it faithfully; what it means
-/// is that |S11| from a nominally matched waveguide will not reach the
-/// near-zero a true PML would give. Mode geometry, cutoff and dispersion are
-/// unaffected. Fixing it is a boundary-condition job, not a port one.
+/// How well a matched guide reads as matched is then up to the boundary: with
+/// the default 8-cell layer the port reads −48 to −57 dB over WR-90's band. The
+/// layer weakens towards cutoff, where the mode runs almost parallel to it.
 public final class WaveguidePortExtension: EngineExtension, PortRecorder {
     /// One Yee edge on the port plane, with everything needed to convert
     /// between the solver's edge quantities and physical fields.
@@ -2173,7 +2168,7 @@ public final class SimulationRunner: ObservableObject {
         let op = Operator()
         op.setupGrid(discLines: lines.metersLines, gridDeltaUnit: 1.0) // lines are already in meters
         op.materialProvider = materialProvider
-        op.absorbingBoundary = makeAbsorbingBoundary(boundaries: setup.boundaries, lines: lines.metersLines)
+        op.absorbingBoundary = makeAbsorbingBoundary(boundaries: setup.boundaries)
 
         // Everything the run cannot honour exactly, published whether or not
         // it gets as far as stepping.
@@ -2626,9 +2621,9 @@ public final class SimulationRunner: ObservableObject {
     ///
     /// Every face that is not a magnetic wall is terminated by a perfect
     /// electric conductor on its outermost grid line. For an electric wall
-    /// that is all there is. An absorbing face is the graded loss layer set up
-    /// before `calcECOperator()`, backed by that wall the way openEMS backs its
-    /// PML. A periodic face has no implementation and falls back to it, which
+    /// that is all there is. An absorbing face is the matched layer `Engine`
+    /// builds from `Operator.absorbingBoundary`, backed by that wall the way
+    /// openEMS backs its PML. A periodic face has no implementation and falls back to it, which
     /// the resolver warns about.
     ///
     /// No face is left to the engine's bare edges: those are not an open
@@ -2653,7 +2648,7 @@ public final class SimulationRunner: ObservableObject {
         op.applyMagneticBC(walls.magnetic)
     }
 
-    private func makeAbsorbingBoundary(boundaries: BoundarySettings, lines: [[Double]]) -> AbsorbingBoundarySettings? {
+    private func makeAbsorbingBoundary(boundaries: BoundarySettings) -> AbsorbingBoundarySettings? {
         let faces: [BoundaryCondition] = [
             boundaries.xMin, boundaries.xMax,
             boundaries.yMin, boundaries.yMax,
@@ -2662,41 +2657,9 @@ public final class SimulationRunner: ObservableObject {
         let absorbingFaces = faces.map { $0 == .pml }
         guard absorbingFaces.contains(true), boundaries.pmlCellCount > 0 else { return nil }
 
-        // Gedney's estimate for a graded absorber's peak conductivity,
-        // σ ≈ (m+1) / (150π·Δ), evaluated **at each boundary** — Δ is the cell
-        // size in that layer, not somewhere else in the model.
-        //
-        // This used to use the smallest cell anywhere in the domain, called
-        // conservative on the grounds that over-absorbing beats
-        // under-absorbing. It is not conservative, it is backwards: the
-        // optimum is optimal precisely because it balances absorption inside
-        // the layer against reflection off the layer's *front face*, and too
-        // much conductivity turns the absorber into a mirror. A board meshed
-        // at 0.4 mm through its substrate but 3.5 mm out in the padding got a
-        // σ roughly nine times too high on every face.
-        let order = 3.0
-        let cells = max(boundaries.pmlCellCount, 1)
-
-        var sigmaMax = [Double](repeating: 0, count: 6)
-        for dim in 0..<3 {
-            let axis = lines[dim]
-            guard axis.count > 1 else { continue }
-            let usable = min(cells, axis.count - 1)
-
-            // Mean cell size across the layer on each side.
-            let lowSpan = axis[usable] - axis[0]
-            let highSpan = axis[axis.count - 1] - axis[axis.count - 1 - usable]
-            for (face, span) in [(2 * dim, lowSpan), (2 * dim + 1, highSpan)] {
-                let mean = span / Double(usable)
-                sigmaMax[face] = mean > 0 ? (order + 1) / (150 * .pi * mean) : 0
-            }
-        }
-
         return AbsorbingBoundarySettings(
             absorbingFaces: absorbingFaces,
-            cellCount: boundaries.pmlCellCount,
-            gradingOrder: order,
-            maxElectricLossSPerM: sigmaMax
+            cellCount: boundaries.pmlCellCount
         )
     }
 

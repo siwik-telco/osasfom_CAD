@@ -209,9 +209,9 @@ final class EndCriteriaTests: XCTestCase {
     // MARK: - Energy
 
     /// Energy has to be energy: nothing in a quiescent domain, and ½CV² and
-    /// ½LI² for a field on one edge — including edges inside the absorbing
-    /// layer, whose loss is folded into the update coefficients the
-    /// capacitance and inductance are recovered from.
+    /// ½LI² for a field on one edge — including an edge inside the absorbing
+    /// layer, and one whose loss is folded into the update coefficients the
+    /// capacitance is recovered from.
     func testEnergyIsTheCircuitEnergyOfTheGrid() throws {
         let state = makeState()
         let resolved = ModelResolver.resolve(state)
@@ -228,18 +228,17 @@ final class EndCriteriaTests: XCTestCase {
         )
         op.absorbingBoundary = AbsorbingBoundarySettings(
             absorbingFaces: [Bool](repeating: true, count: 6),
-            cellCount: 8,
-            maxElectricLossSPerM: [Double](repeating: 2, count: 6)
+            cellCount: 8
         )
+        // Four cells in from the corner: vacuum, inside the absorbing layer.
+        let edge = (4, 4, 4)
+        op.addLumpedResistor(direction: 1, pos: edge, ohms: 50)
         op.calcECOperator()
 
         let engine = Engine.make(op: op)
         XCTAssertEqual(engine.calcEnergy(), 0, "an unexcited domain holds nothing")
 
-        // Four cells in from the corner: vacuum, inside the absorbing layer.
-        let edge = (4, 4, 4)
-        XCTAssertLessThan(op.getVV(1, 4, 4, 4), 1, "the edge's update carries the layer's loss")
-        XCTAssertLessThan(op.getII(0, 4, 4, 4), 1)
+        XCTAssertLessThan(op.getVV(1, 4, 4, 4), 1, "the edge's update carries the resistor's loss")
 
         let capacitance = FDTDConstants.EPS0 * op.getEdgeArea(1, edge) / op.getEdgeLength(1, edge)
         engine.setVolt(1, 4, 4, 4, 2.0)

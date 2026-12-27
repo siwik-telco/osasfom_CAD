@@ -201,6 +201,9 @@ final class WaveguidePortTests: XCTestCase {
         state.simulation.ports[0].region = bounds(portLower, portUpper)
         state.simulation.ports[0].direction = direction
         state.simulation.ports[0].isReversed = reversed
+        // Compared with each other, not with an exact answer, so the last of
+        // the ringing at cutoff need not be waited for.
+        state.simulation.solver.maximumTimeSteps = 1_500
         return state
     }
 
@@ -208,7 +211,7 @@ final class WaveguidePortTests: XCTestCase {
     ///
     /// The sign of H in a forward mode depends on which way up the
     /// cross-section is, and the port used to assume one of the two. Drawn the
-    /// other way, a guide that reflected −12 dB reported +12 dB.
+    /// other way up, a guide reported 1/|S11|: more power back than went in.
     @MainActor
     func testReturnLossDoesNotDependOnHowTheGuideIsTurned() async throws {
         for reversed in [false, true] {
@@ -248,41 +251,24 @@ final class WaveguidePortTests: XCTestCase {
 
     // MARK: - End to end
 
-    /// The load-bearing test, in two halves.
+    /// The load-bearing test: the two terminations whose answers are known.
     ///
-    /// **Passivity** pins the sign convention. A passive port cannot reflect
-    /// more power than it receives, so |S11| must stay below 0 dB. Get the
-    /// sign of the modal current backwards and this comes out positive — the
-    /// port appears to generate power, the same failure the lumped port's
-    /// current flip guards against.
+    /// **Matched.** A uniform guide that ends in the absorbing layer reflects
+    /// next to nothing. Any error in how the port pairs V with I — sign, half a
+    /// timestep, half a cell — shows up as a reflection of its own, so this
+    /// checks the port and the boundary against each other.
     ///
-    /// **Propagation** proves the mode is real rather than a stationary
-    /// disturbance: a guide whose far end absorbs must ring down markedly
-    /// faster than one that shorts. Nothing launched, and the two would agree.
+    /// **Shorted.** With an electric wall at the far end everything comes back:
+    /// |S11| is 0 dB. That needs the mode to have really travelled there and
+    /// returned, which a disturbance stuck at the source plane would not.
     ///
-    /// What is deliberately *not* asserted is a near-zero |S11| for this
-    /// "matched" guide. It is not matched: `absorbingBoundary` is tuned for
-    /// free space and reflects part of a guided mode. That is a
-    /// boundary-condition limitation, and the port reports the resulting
-    /// standing wave correctly.
+    /// Ring-down time used to stand in for the second half, on the grounds that
+    /// a guide with an open end empties sooner. It does not: right at cutoff the
+    /// mode stands still, and an endless guide rings there longer than a shorted
+    /// one. The lossy boundary of the time damped that away.
     @MainActor
-    func testLaunchedModeIsPassiveAndPropagatesAway() async throws {
-        let runner = SimulationRunner()
-        runner.spectrumPointCount = 41
-        await (try runner.run(document: CADDocument(state: makeState()))).value
-
-        XCTAssertFalse(runner.s11Spectrum.isEmpty)
-        let finite = runner.s11Spectrum.filter { $0.decibels.isFinite }
-        XCTAssertFalse(finite.isEmpty, "the whole band is above cutoff, so every point should resolve")
-
-        for point in finite {
-            XCTAssertLessThan(
-                point.decibels, 0.01,
-                "a passive port cannot reflect more than it receives (\(point.hertz / 1e9) GHz)"
-            )
-        }
-
-        func stepsToDecay(farEnd: BoundaryCondition) async throws -> Int {
+    func testMatchedGuideReflectsNothingAndAShortReflectsEverything() async throws {
+        func returnLoss(farEnd: BoundaryCondition) async throws -> [S11Point] {
             var state = makeState()
             state.simulation.boundaries = BoundarySettings(
                 xMin: .electric, xMax: .electric,
@@ -290,29 +276,27 @@ final class WaveguidePortTests: XCTestCase {
                 zMin: .pml, zMax: farEnd,
                 pmlCellCount: 8
             )
-            let runner = SimulationRunner()
-            runner.spectrumPointCount = 5
+            let store = RunHistoryStore(
+                directory: FileManager.default.temporaryDirectory
+                    .appendingPathComponent("osasfom-guide-\(UUID().uuidString)")
+            )
+            defer { store.clear(project: nil) }
+            let runner = SimulationRunner(historyStore: store)
+            runner.spectrumPointCount = 21
             await (try runner.run(document: CADDocument(state: state))).value
-            guard case .energyDecay(_, let atStep)? = runner.completionReason else {
+            guard case .energyDecay? = runner.completionReason else {
                 XCTFail("expected the run to converge on energy decay")
-                return 0
+                return []
             }
-            return atStep
+            XCTAssertEqual(runner.s11Spectrum.count, 21, "the whole band is above cutoff")
+            return runner.s11Spectrum
         }
 
-        let absorbed = try await stepsToDecay(farEnd: .pml)
-        let shorted = try await stepsToDecay(farEnd: .electric)
-        // A short sends the forward half of the pulse to the far end and all
-        // the way back past the port before the absorbing end can take it:
-        // about twice the ring-down here, 2000 steps against 1000. The bar was
-        // 2 while the domain's electric walls were broken and this was not
-        // really WR-90. Energy is checked every 100 steps, so each count is
-        // only good to ±100; 1.5 still separates a launched mode from nothing
-        // launched, where the two would agree.
-        XCTAssertGreaterThan(
-            Double(shorted) / Double(absorbed), 1.5,
-            "a mode that actually propagates must leave through an absorbing end "
-                + "far sooner than through a shorting one (absorbed \(absorbed), shorted \(shorted))"
-        )
+        for point in try await returnLoss(farEnd: .pml) {
+            XCTAssertLessThan(point.decibels, -40, "matched, \(point.hertz / 1e9) GHz")
+        }
+        for point in try await returnLoss(farEnd: .electric) {
+            XCTAssertEqual(point.decibels, 0, accuracy: 0.1, "shorted, \(point.hertz / 1e9) GHz")
+        }
     }
 }

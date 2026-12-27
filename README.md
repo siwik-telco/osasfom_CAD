@@ -256,7 +256,7 @@ layer reaches into a body, and warns when the model comes closer to it than
 the edge of the domain, such as a substrate or ground plane meant to look
 infinite, is exempt on that face.
 
-**Boundaries** — per face: PML (graded absorbing layer), Electric wall (PEC),
+**Boundaries** — per face: PML (convolutional, CFS), Electric wall (PEC),
 Magnetic wall (PMC), Periodic. PML cell count is configurable. Walls sit
 exactly on the domain's outermost grid line, and an absorbing layer is backed
 by an electric wall. A magnetic wall is an exact symmetry plane: half a model
@@ -373,7 +373,9 @@ recorded time series (clamped to the band actually excited).
 **Far field** — 3D radiation pattern overlaid on the model, plus principal-plane
 cuts. Quantities: directivity, realized gain (folding in loss and mismatch), or
 normalized. Derived figures include beamwidth, front-to-back ratio and
-efficiency. Efficiency is radiated over accepted power as computed, not capped
+efficiency. All four tangential fields are interpolated to the same point of the
+recording surface, so a symmetric antenna gives a symmetric pattern. Efficiency
+is radiated over accepted power as computed, not capped
 at 100%: for a lossless antenna it is the run's own accuracy check, and a value
 more than 5% over is flagged.
 
@@ -615,12 +617,17 @@ timestep apart in a leap-frog scheme and are transformed on their own clocks.
 
 **Known limitations.**
 
-*The absorbing boundary is a matched lossy layer, not a split-field PML.* It is
-reflectionless at normal incidence and degrades at oblique, and it is matched to
-a plane wave rather than to a guided mode, so it reflects part of a waveguide
-mode, most near cutoff. Consequences: absolute |S11| from a waveguide port
-reads high, and far-field patterns carry some boundary reflection. Resonant
-*frequencies* are much less affected than absolute magnitudes.
+*Every absorbing layer weakens at grazing incidence.* The boundary is a
+convolutional PML. At the default 8 cells it returned less than −55 dB of a
+waveguide mode across WR-90's band and less than −65 dB of an open-space
+source's field, including in domains a small fraction of a wavelength across. A
+waveguide mode close to cutoff runs almost parallel to the layer and comes back
+stronger: −49 dB at 7 % above it.
+
+*The far field needs a closed surface around the antenna.* It is recorded on a
+box two cells inside the PML thickness on **every** face, so a model standing on
+an Electric or Magnetic wall is cut by it, and the wall's mirror image is not
+added. Use an open domain with a real ground plane for patterns and gain.
 
 *Periodic boundaries are not implemented* — a face set to Periodic is
 simulated as an electric wall, and the model warns about it.

@@ -194,7 +194,7 @@ struct SimulationRunnerView: View {
         } header: {
             Text("Return Loss (S11)")
         } footer: {
-            Text("The absorbing boundary is an approximate lossy layer, not a true PML, so treat this as a qualitative resonance estimate.")
+            Text("Depth and position of a dip depend on the mesh. Refine it until they stop moving before trusting the numbers.")
                 .font(.caption)
         }
     }

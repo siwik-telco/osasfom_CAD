@@ -88,8 +88,7 @@ final class DipoleReturnLossTests: XCTestCase {
         let deepestPoint = try XCTUnwrap(runner.s11Spectrum.min { $0.decibels < $1.decibels })
 
         // A resonant dipole should show a clear dip in |S11|. -3 dB is a
-        // lenient bar (half-power point) appropriate for the coarse mesh and
-        // approximate (non-PML) absorbing boundary this MVP solver uses.
+        // lenient bar (half-power point) appropriate for the coarse mesh.
         XCTAssertLessThan(
             deepestPoint.decibels,
             -3,

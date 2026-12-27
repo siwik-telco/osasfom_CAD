@@ -709,6 +709,11 @@ public final class CADDocument: ObservableObject {
         fileURL?.deletingPathExtension().lastPathComponent ?? state.name
     }
 
+    /// A new project with nothing in it to lose: never saved, never edited.
+    public var isUntouched: Bool {
+        fileURL == nil && !hasUnsavedChanges
+    }
+
     public func projectData() throws -> Data {
         try ProjectSerializer.encode(state)
     }

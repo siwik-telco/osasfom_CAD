@@ -4,25 +4,17 @@ import osasfom_cadRender
 import osasfom_cadSolver
 
 struct MainView: View {
-    @ObservedObject var document: CADDocument
-    @StateObject private var simulationRunner = SimulationRunner()
+    @ObservedObject private var session: EditorSession
+    @ObservedObject private var document: CADDocument
+    @ObservedObject private var simulationRunner: SimulationRunner
 
-    @State private var inspectorTab: InspectorTab = .body
-    @State private var viewOptions = SceneController.ViewOptions()
-    @State private var farFieldFrequencyIndex = 0
-    @State private var farFieldQuantity: FarFieldQuantity = .directivity
-    @State private var surfaceFieldFrequencyIndex = 0
-    /// Surface current first: on an antenna it is the quantity that shows
-    /// where the structure is actually working.
-    @State private var surfaceFieldQuantity: SurfaceFieldQuantity = .surfaceCurrent
-    @State private var surfaceFieldScaling = FieldScaling()
-    @State private var surfaceFieldMeshCache = SurfaceFieldMeshCache()
-    @State private var frameRequestToken = 0
-    @State private var isShowingDiagnostics = false
     @State private var alert: AlertContent?
-    /// Non-nil while a "New" (or similar discard-current-document) action is
-    /// waiting on the unsaved-changes confirmation dialog.
-    @State private var pendingDiscardAction: (() -> Void)?
+
+    init(session: EditorSession) {
+        self.session = session
+        self.document = session.document
+        self.simulationRunner = session.runner
+    }
 
     enum InspectorTab: String, CaseIterable, Identifiable {
         case body = "Body"
@@ -43,14 +35,17 @@ struct MainView: View {
     }
 
     var body: some View {
+        // Each pane is rebuilt for the tab it shows, so a half-typed value or
+        // an open popover cannot end up on another project. The split view
+        // around them is not, which keeps the pane widths across tabs.
         HSplitView {
-            ModelSidebarView(document: document)
+            VStack(spacing: 0) { ModelSidebarView(document: document).id(session.id) }
                 .frame(minWidth: 240, idealWidth: 280, maxWidth: 460)
 
-            workspace
+            VStack(spacing: 0) { workspace.id(session.id) }
                 .frame(minWidth: 460, maxWidth: .infinity, maxHeight: .infinity)
 
-            inspector
+            VStack(spacing: 0) { inspector.id(session.id) }
                 .frame(minWidth: 320, idealWidth: 380, maxWidth: 560)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -61,20 +56,6 @@ struct MainView: View {
                 message: Text(content.message),
                 dismissButton: .default(Text("OK"))
             )
-        }
-        .confirmationDialog(
-            "Save changes to “\(document.displayName)” first?",
-            isPresented: Binding(
-                get: { pendingDiscardAction != nil },
-                set: { if !$0 { pendingDiscardAction = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("Save") { saveThenRunPendingDiscardAction() }
-            Button("Don't Save", role: .destructive) { runPendingDiscardAction() }
-            Button("Cancel", role: .cancel) { pendingDiscardAction = nil }
-        } message: {
-            Text("Your changes will be lost if you don't save them.")
         }
         .onReceive(NotificationCenter.default.publisher(for: .cadDocumentCommand)) { notification in
             handle(notification)
@@ -88,11 +69,12 @@ struct MainView: View {
             ZStack(alignment: .top) {
                 SceneViewport(
                     document: document,
+                    coordinator: session.viewport,
                     farField: farFieldOverlayMesh,
                     surfaceField: surfaceFieldOverlayMesh,
                     meshPreview: simulationMeshPreview,
-                    options: viewOptions,
-                    frameRequestToken: frameRequestToken
+                    options: session.viewOptions,
+                    frameRequestToken: session.frameRequestToken
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -126,7 +108,7 @@ struct MainView: View {
 
             DiagnosticsBar(
                 document: document,
-                isExpanded: $isShowingDiagnostics
+                isExpanded: $session.isShowingDiagnostics
             )
         }
     }
@@ -152,16 +134,16 @@ struct MainView: View {
     /// vanishing inside it. A pattern is a shape, not a size — its true
     /// radius is meaningless — so the scale is presentational on purpose.
     private var farFieldOverlayMesh: FarFieldMesh? {
-        guard viewOptions.showFarField else { return nil }
+        guard session.viewOptions.showFarField else { return nil }
         let patterns = simulationRunner.farFieldPatterns
         guard !patterns.isEmpty else { return nil }
-        let pattern = patterns.indices.contains(farFieldFrequencyIndex)
-            ? patterns[farFieldFrequencyIndex]
+        let pattern = patterns.indices.contains(session.farFieldFrequencyIndex)
+            ? patterns[session.farFieldFrequencyIndex]
             : patterns[0]
 
         let extent = document.resolved.modelBounds?.size.largestComponent ?? 0
         let radius = extent > 0 ? extent * 0.75 : 10
-        return pattern.mesh(quantity: farFieldQuantity, radius: radius)
+        return pattern.mesh(quantity: session.farFieldQuantity, radius: radius)
     }
 
     /// The field map painted on the model's surface: the selected frequency
@@ -172,11 +154,11 @@ struct MainView: View {
     /// geometry is presentational, and it exists so the map and the body it
     /// covers do not fight over the depth buffer.
     private var surfaceFieldOverlayMesh: SurfaceFieldMesh? {
-        guard viewOptions.showSurfaceFields else { return nil }
+        guard session.viewOptions.showSurfaceFields else { return nil }
         let maps = simulationRunner.surfaceFieldMaps
         guard !maps.isEmpty else { return nil }
-        let map = maps.indices.contains(surfaceFieldFrequencyIndex)
-            ? maps[surfaceFieldFrequencyIndex]
+        let map = maps.indices.contains(session.surfaceFieldFrequencyIndex)
+            ? maps[session.surfaceFieldFrequencyIndex]
             : maps[0]
 
         let extent = document.resolved.modelBounds?.size.largestComponent ?? 0
@@ -185,17 +167,17 @@ struct MainView: View {
 
         var hasher = Hasher()
         hasher.combine(map.identity)
-        hasher.combine(surfaceFieldQuantity)
-        hasher.combine(surfaceFieldScaling)
+        hasher.combine(session.surfaceFieldQuantity)
+        hasher.combine(session.surfaceFieldScaling)
         hasher.combine(unit)
         hasher.combine(separation)
         let key = hasher.finalize()
 
-        return surfaceFieldMeshCache.mesh(key: key) {
+        return session.surfaceFieldMeshCache.mesh(key: key) {
             SurfaceFieldMesh.make(
-                faces: map.faces(quantity: surfaceFieldQuantity, unit: unit),
-                quantity: surfaceFieldQuantity,
-                scaling: surfaceFieldScaling,
+                faces: map.faces(quantity: session.surfaceFieldQuantity, unit: unit),
+                quantity: session.surfaceFieldQuantity,
+                scaling: session.surfaceFieldScaling,
                 acceptedPowerWatts: map.acceptedPowerWatts,
                 separation: separation,
                 signature: key
@@ -212,7 +194,7 @@ struct MainView: View {
     /// is on: meshing is milliseconds, but this is recomputed on every
     /// document change.
     private var simulationMeshPreview: SceneController.MeshPreview? {
-        guard viewOptions.showMesh else { return nil }
+        guard session.viewOptions.showMesh else { return nil }
         let resolved = document.resolved
         guard let domain = resolved.simulation.domain else { return nil }
         guard let lines = GridMesher.makeDiscLines(
@@ -232,12 +214,12 @@ struct MainView: View {
 
     private var viewOptionsOverlay: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Toggle("Grid", isOn: $viewOptions.showGrid)
-            Toggle("Domain", isOn: $viewOptions.showDomain)
-            Toggle("Ports", isOn: $viewOptions.showPorts)
-            Toggle("Mesh", isOn: $viewOptions.showMesh)
+            Toggle("Grid", isOn: $session.viewOptions.showGrid)
+            Toggle("Domain", isOn: $session.viewOptions.showDomain)
+            Toggle("Ports", isOn: $session.viewOptions.showPorts)
+            Toggle("Mesh", isOn: $session.viewOptions.showMesh)
                 .help("Show the Yee grid the solver will use, sliced through the model on three planes")
-            if viewOptions.showMesh, let preview = simulationMeshPreview {
+            if session.viewOptions.showMesh, let preview = simulationMeshPreview {
                 // The real count, unlike the inspector's uniform-fill
                 // estimate, which ignores snapping and refinement.
                 Text("\(preview.cellCount.formatted()) cells")
@@ -246,15 +228,15 @@ struct MainView: View {
                     .padding(.leading, 18)
             }
             if !simulationRunner.farFieldPatterns.isEmpty {
-                Toggle("Far field", isOn: $viewOptions.showFarField)
-                if viewOptions.showFarField {
+                Toggle("Far field", isOn: $session.viewOptions.showFarField)
+                if session.viewOptions.showFarField {
                     farFieldOpacityControl
                 }
             }
             if !simulationRunner.surfaceFieldMaps.isEmpty {
-                Toggle("Surface fields", isOn: $viewOptions.showSurfaceFields)
+                Toggle("Surface fields", isOn: $session.viewOptions.showSurfaceFields)
                     .help("Paint the recorded E, H or surface current on the model's metal")
-                if viewOptions.showSurfaceFields {
+                if session.viewOptions.showSurfaceFields {
                     surfaceFieldOpacityControl
                 }
             }
@@ -273,9 +255,9 @@ struct MainView: View {
         HStack(spacing: 6) {
             Image(systemName: "circle.lefthalf.filled")
                 .foregroundStyle(.secondary)
-            Slider(value: $viewOptions.farFieldOpacity, in: 0...1)
+            Slider(value: $session.viewOptions.farFieldOpacity, in: 0...1)
                 .frame(width: 92)
-            Text("\(Int(viewOptions.farFieldOpacity * 100))%")
+            Text("\(Int(session.viewOptions.farFieldOpacity * 100))%")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(width: 32, alignment: .trailing)
@@ -290,9 +272,9 @@ struct MainView: View {
         HStack(spacing: 6) {
             Image(systemName: "circle.lefthalf.filled")
                 .foregroundStyle(.secondary)
-            Slider(value: $viewOptions.surfaceFieldOpacity, in: 0...1)
+            Slider(value: $session.viewOptions.surfaceFieldOpacity, in: 0...1)
                 .frame(width: 92)
-            Text("\(Int(viewOptions.surfaceFieldOpacity * 100))%")
+            Text("\(Int(session.viewOptions.surfaceFieldOpacity * 100))%")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(width: 32, alignment: .trailing)
@@ -304,8 +286,8 @@ struct MainView: View {
     /// The colour scale for the surface map currently drawn.
     @ViewBuilder
     private var surfaceFieldLegendOverlay: some View {
-        if viewOptions.showSurfaceFields,
-           viewOptions.surfaceFieldOpacity > 0.001,
+        if session.viewOptions.showSurfaceFields,
+           session.viewOptions.surfaceFieldOpacity > 0.001,
            let mesh = surfaceFieldOverlayMesh,
            !mesh.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
@@ -321,14 +303,14 @@ struct MainView: View {
     /// The colour scale for the pattern currently drawn.
     @ViewBuilder
     private var farFieldLegendOverlay: some View {
-        if viewOptions.showFarField,
-           viewOptions.farFieldOpacity > 0.001,
+        if session.viewOptions.showFarField,
+           session.viewOptions.farFieldOpacity > 0.001,
            let mesh = farFieldOverlayMesh,
            !mesh.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                Text(farFieldQuantity.displayName)
+                Text(session.farFieldQuantity.displayName)
                     .font(.caption.bold())
-                FarFieldLegendView(mesh: mesh, unitLabel: farFieldQuantity.unitLabel)
+                FarFieldLegendView(mesh: mesh, unitLabel: session.farFieldQuantity.unitLabel)
             }
             .padding(10)
             .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8))
@@ -339,7 +321,7 @@ struct MainView: View {
 
     private var inspector: some View {
         VStack(spacing: 0) {
-            Picker("", selection: $inspectorTab) {
+            Picker("", selection: $session.inspectorTab) {
                 ForEach(InspectorTab.allCases) { tab in
                     Label(tab.rawValue, systemImage: tab.symbolName).tag(tab)
                 }
@@ -350,7 +332,7 @@ struct MainView: View {
 
             Divider()
 
-            switch inspectorTab {
+            switch session.inspectorTab {
             case .body:
                 if document.canCombineSelectedBodies {
                     CombineSelectionView(document: document)
@@ -368,11 +350,11 @@ struct MainView: View {
                 SimulationRunnerView(
                     document: document,
                     runner: simulationRunner,
-                    farFieldFrequencyIndex: $farFieldFrequencyIndex,
-                    farFieldQuantity: $farFieldQuantity,
-                    surfaceFieldFrequencyIndex: $surfaceFieldFrequencyIndex,
-                    surfaceFieldQuantity: $surfaceFieldQuantity,
-                    surfaceFieldScaling: $surfaceFieldScaling
+                    farFieldFrequencyIndex: $session.farFieldFrequencyIndex,
+                    farFieldQuantity: $session.farFieldQuantity,
+                    surfaceFieldFrequencyIndex: $session.surfaceFieldFrequencyIndex,
+                    surfaceFieldQuantity: $session.surfaceFieldQuantity,
+                    surfaceFieldScaling: $session.surfaceFieldScaling
                 )
             }
         }
@@ -446,7 +428,7 @@ struct MainView: View {
             Divider()
 
             Button {
-                frameRequestToken += 1
+                session.frameRequestToken += 1
             } label: {
                 Label("Zoom to Fit", systemImage: "viewfinder")
             }
@@ -475,89 +457,15 @@ struct MainView: View {
     private func handle(_ notification: Notification) {
         guard let command = notification.object as? DocumentCommand else { return }
         switch command {
-        case .new: newProject()
-        case .open: openProject()
-        case .save: saveProject(forcingPrompt: false)
-        case .saveAs: saveProject(forcingPrompt: true)
         case .exportSolverDeck: exportSolverDeck()
         case .exportSTL: exportSTL()
         case .importSTL: importSTL()
-        case .zoomToFit: frameRequestToken += 1
-        // Owned by RootView, which is what decides whether the window shows
-        // the welcome screen or the editor.
-        case .showWelcome: break
+        case .zoomToFit: session.frameRequestToken += 1
+        // Owned by RootView, which holds the tabs these act on.
+        case .new, .open, .save, .saveAs, .closeTab, .showWelcome: break
         // Handled by the Run tab, which is what holds the results and the
         // history selection the export acts on.
         case .exportResults: break
-        }
-    }
-
-    private func newProject() {
-        confirmDiscardingUnsavedChanges {
-            document.resetToNewDocument()
-            frameRequestToken += 1
-        }
-    }
-
-    private func openProject() {
-        confirmDiscardingUnsavedChanges {
-            guard let url = ProjectPanels.chooseProjectToOpen() else { return }
-            do {
-                try document.load(from: url)
-                frameRequestToken += 1
-            } catch {
-                alert = AlertContent(title: "Could not open project", message: message(for: error))
-            }
-        }
-    }
-
-    /// Runs `action` immediately if the document has no unsaved changes;
-    /// otherwise defers it behind the Save / Don't Save / Cancel dialog, so
-    /// "New" and "Open" can never silently discard work in progress.
-    private func confirmDiscardingUnsavedChanges(then action: @escaping () -> Void) {
-        guard document.hasUnsavedChanges else {
-            action()
-            return
-        }
-        pendingDiscardAction = action
-    }
-
-    private func runPendingDiscardAction() {
-        pendingDiscardAction?()
-        pendingDiscardAction = nil
-    }
-
-    private func saveThenRunPendingDiscardAction() {
-        do {
-            if try document.save() {
-                runPendingDiscardAction()
-                return
-            }
-            guard let url = ProjectPanels.chooseProjectSaveLocation(
-                suggestedName: document.displayName
-            ) else {
-                // Cancelled the save panel — cancel the pending action too,
-                // rather than proceeding to discard unsaved work anyway.
-                pendingDiscardAction = nil
-                return
-            }
-            try document.save(to: url)
-            runPendingDiscardAction()
-        } catch {
-            alert = AlertContent(title: "Could not save project", message: message(for: error))
-            pendingDiscardAction = nil
-        }
-    }
-
-    private func saveProject(forcingPrompt: Bool) {
-        do {
-            if !forcingPrompt, try document.save() { return }
-            guard let url = ProjectPanels.chooseProjectSaveLocation(
-                suggestedName: document.displayName
-            ) else { return }
-            try document.save(to: url)
-        } catch {
-            alert = AlertContent(title: "Could not save project", message: message(for: error))
         }
     }
 
@@ -594,7 +502,7 @@ struct MainView: View {
             try document.importMesh(from: choice.url, fileUnit: choice.unit)
             // Frame the result: an imported mesh can land anywhere and at any
             // scale, and a model that is off-screen reads as a failed import.
-            frameRequestToken += 1
+            session.frameRequestToken += 1
         } catch {
             alert = AlertContent(title: "Could not import STL", message: message(for: error))
         }

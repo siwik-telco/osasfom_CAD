@@ -305,6 +305,26 @@ final class RunHistoryTests: XCTestCase {
         XCTAssertEqual(store.load(project: saved).map(\.id), [1, 2], "and are now the project's")
     }
 
+    /// Two unsaved projects open at once would otherwise write the same file:
+    /// each would show, and then overwrite, the other's runs.
+    @MainActor
+    func testASecondUntitledProjectKeepsItsRunsToItself() {
+        let first = RunHistoryStore(directory: directory)
+        first.save([makeRun(id: 1)], project: nil)
+
+        let store = RunHistoryStore(directory: directory, storesUntitled: false)
+        let runner = SimulationRunner(historyStore: store)
+        runner.loadHistory(for: nil)
+        XCTAssertTrue(runner.history.isEmpty, "not the first project's runs")
+
+        runner.appendToHistory(makeRun(id: 0, dipDb: -31))
+        XCTAssertEqual(first.load(project: nil).map(\.id), [1], "nor written over them")
+
+        let saved = URL(fileURLWithPath: "/tmp/second.osasfomcad")
+        runner.loadHistory(for: saved)
+        XCTAssertEqual(store.load(project: saved).count, 1, "stored once there is a file to go with")
+    }
+
     /// An existing project's own history still wins — the carry-over is only
     /// for the untitled-to-named transition.
     @MainActor

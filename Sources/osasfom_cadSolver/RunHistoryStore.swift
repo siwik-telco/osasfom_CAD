@@ -15,17 +15,24 @@ public final class RunHistoryStore {
 
     private let directory: URL
     private let limit: Int
+    private let storesUntitled: Bool
     private let fileManager: FileManager
 
     /// `directory` defaults to Application Support, and is injectable so a
     /// test never writes into the user's real history.
+    ///
+    /// Unsaved projects all map to one file, so only one open project at a
+    /// time may use it. `storesUntitled: false` is for any others: their runs
+    /// stay in memory until the project is saved and has a file of its own.
     public init(
         directory: URL? = nil,
         limit: Int = RunHistoryStore.defaultLimit,
+        storesUntitled: Bool = true,
         fileManager: FileManager = .default
     ) {
         self.directory = directory ?? Self.defaultDirectory(fileManager: fileManager)
         self.limit = max(1, limit)
+        self.storesUntitled = storesUntitled
         self.fileManager = fileManager
     }
 
@@ -67,6 +74,10 @@ public final class RunHistoryStore {
 
     // MARK: - Reading and writing
 
+    private func isStored(_ project: URL?) -> Bool {
+        project != nil || storesUntitled
+    }
+
     /// Returns an empty history rather than throwing: a missing or unreadable
     /// history file must never stop a project from opening.
     ///
@@ -74,6 +85,7 @@ public final class RunHistoryStore {
     /// to restart at 1 on every launch, so files written before that was fixed
     /// repeat them. The file itself is left alone until the next save.
     public func load(project: URL?) -> [RunRecord] {
+        guard isStored(project) else { return [] }
         guard let data = try? Data(contentsOf: fileURL(for: project)) else { return [] }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -95,6 +107,7 @@ public final class RunHistoryStore {
 
     @discardableResult
     public func save(_ records: [RunRecord], project: URL?) -> Bool {
+        guard isStored(project) else { return false }
         let trimmed = Array(records.suffix(limit))
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
@@ -109,6 +122,7 @@ public final class RunHistoryStore {
     }
 
     public func clear(project: URL?) {
+        guard isStored(project) else { return }
         try? fileManager.removeItem(at: fileURL(for: project))
     }
 }

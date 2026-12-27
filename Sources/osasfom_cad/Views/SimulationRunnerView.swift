@@ -49,7 +49,11 @@ struct SimulationRunnerView: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear { runner.loadHistory(for: document.fileURL) }
+        .onAppear {
+            runner.loadHistory(for: document.fileURL)
+            // The run may have finished while another tab was showing.
+            showPlotRange(runner.plotRange)
+        }
         .onReceive(NotificationCenter.default.publisher(for: .cadDocumentCommand)) { notification in
             guard case .exportResults? = notification.object as? DocumentCommand else { return }
             exportResults()
@@ -61,11 +65,13 @@ struct SimulationRunnerView: View {
             comparisonMarkers = []
             runner.loadHistory(for: url)
         }
-        .onChange(of: runner.plotRange) { range in
-            guard let range else { return }
-            plotMinGHzText = String(format: "%.3f", range.minimumHertz / 1e9)
-            plotMaxGHzText = String(format: "%.3f", range.maximumHertz / 1e9)
-        }
+        .onChange(of: runner.plotRange) { range in showPlotRange(range) }
+    }
+
+    private func showPlotRange(_ range: FrequencyRange?) {
+        guard let range else { return }
+        plotMinGHzText = String(format: "%.3f", range.minimumHertz / 1e9)
+        plotMaxGHzText = String(format: "%.3f", range.maximumHertz / 1e9)
     }
 
     // MARK: - Run

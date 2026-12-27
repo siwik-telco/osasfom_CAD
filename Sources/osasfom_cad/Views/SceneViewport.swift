@@ -8,9 +8,11 @@ import osasfom_cadRender
 ///
 /// `updateNSView` reconciles the existing scene instead of replacing it, so the
 /// camera keeps whatever orbit the user set. The controller lives in the
-/// coordinator, which SwiftUI keeps alive across view updates.
+/// coordinator, which belongs to the tab's `EditorSession` and so outlives this
+/// view when another tab comes to the front.
 struct SceneViewport: NSViewRepresentable {
     @ObservedObject var document: CADDocument
+    let coordinator: Coordinator
     /// The radiation pattern to overlay, already meshed. `nil` when the last
     /// run recorded none.
     let farField: FarFieldMesh?
@@ -25,12 +27,16 @@ struct SceneViewport: NSViewRepresentable {
     /// explicit, an edit never moves the camera.
     let frameRequestToken: Int
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator(document: document)
-    }
+    func makeCoordinator() -> Coordinator { coordinator }
 
     func makeNSView(context: Context) -> PickingSceneView {
+        // Coming back to a tab: the view it had before still holds the orbit,
+        // which SceneKit keeps in the view and not in the scene.
+        // `updateNSView` follows and brings the rest up to date.
+        if let existing = context.coordinator.view { return existing }
+
         let view = PickingSceneView()
+        context.coordinator.view = view
         view.scene = context.coordinator.controller.scene
         view.pointOfView = context.coordinator.controller.cameraNode
         view.allowsCameraControl = true
@@ -88,6 +94,7 @@ struct SceneViewport: NSViewRepresentable {
     @MainActor
     final class Coordinator {
         let controller = SceneController()
+        var view: PickingSceneView?
         var document: CADDocument
         var lastFrameToken = -1
 

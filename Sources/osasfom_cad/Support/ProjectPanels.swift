@@ -10,6 +10,7 @@ enum DocumentCommand {
     case open
     case save
     case saveAs
+    case closeTab
     case exportSolverDeck
     case exportSTL
     case importSTL
@@ -41,6 +42,61 @@ enum ProjectPanels {
         panel.message = "Open an osasfom project."
         guard panel.runModal() == .OK else { return nil }
         return panel.url
+    }
+
+    enum OpenPlacement {
+        case newTab
+        case currentTab
+    }
+
+    /// Asks where a project goes when the current tab already holds one.
+    /// `nil` if the user cancelled.
+    static func askWhereToOpen(_ name: String, currentProject: String) -> OpenPlacement? {
+        let alert = NSAlert()
+        alert.messageText = "Where do you want to open “\(name)”?"
+        alert.informativeText = "Opening it in the current tab replaces “\(currentProject)”."
+        alert.addButton(withTitle: "New Tab")
+        alert.addButton(withTitle: "Current Tab")
+        alert.addButton(withTitle: "Cancel")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return .newTab
+        case .alertSecondButtonReturn: return .currentTab
+        default: return nil
+        }
+    }
+
+    enum UnsavedChangesChoice {
+        case save
+        case discard
+        case cancel
+    }
+
+    static func askToSaveChanges(to name: String, simulationIsRunning: Bool) -> UnsavedChangesChoice {
+        let alert = NSAlert()
+        alert.messageText = "Save changes to “\(name)” first?"
+        alert.informativeText = "Your changes will be lost if you don't save them."
+            + (simulationIsRunning ? " The simulation still running on it will be stopped." : "")
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        let discard = alert.addButton(withTitle: "Don't Save")
+        discard.hasDestructiveAction = true
+        discard.keyEquivalent = "d"
+        discard.keyEquivalentModifierMask = .command
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return .save
+        case .alertThirdButtonReturn: return .discard
+        default: return .cancel
+        }
+    }
+
+    /// For a project with nothing to save but a solve in progress.
+    static func confirmStoppingSimulation(of name: String) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Stop the simulation of “\(name)”?"
+        alert.informativeText = "It is still running, and its results so far will be lost."
+        alert.addButton(withTitle: "Stop Simulation").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     static func chooseProjectSaveLocation(suggestedName: String) -> URL? {

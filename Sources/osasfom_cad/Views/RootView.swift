@@ -1,108 +1,100 @@
+import AppKit
 import SwiftUI
 import osasfom_cadCore
 
-/// What the single application window is currently showing.
+/// The application window: the tab bar, and under it whatever the front tab
+/// holds — the editor, or the welcome screen while there is no project in it.
 ///
-/// The welcome screen and the editor share one window rather than being two
-/// scenes: on macOS 13 there is no way to stop a `WindowGroup` opening at
-/// launch, so a separate launcher window would always flash the empty editor
-/// behind it.
+/// Everything that adds, replaces or closes a tab happens here, along with
+/// saving, because each of those can put a project somewhere the others have
+/// to know about. The editor only ever sees the one project it is showing.
 struct RootView: View {
-    @ObservedObject var document: CADDocument
+    @ObservedObject var workspace: ProjectWorkspace
+    @StateObject private var sessions = EditorSessions()
     @StateObject private var recentProjects = RecentProjects()
 
-    @State private var isShowingWelcome = true
-    @State private var pendingWelcomeAction: (() -> Void)?
-    @State private var openFailure: String?
+    @State private var alert: AlertContent?
 
     var body: some View {
-        Group {
-            if isShowingWelcome {
+        VStack(spacing: 0) {
+            if showsTabBar {
+                ProjectTabBar(
+                    workspace: workspace,
+                    activate: { tab in finishingEdits { workspace.activate(tab.id) } },
+                    close: { tab in finishingEdits { close(tab) } },
+                    addTab: { finishingEdits { workspace.showStartPage() } }
+                )
+                Divider()
+            }
+
+            if let session = sessions.session(for: workspace.activeTab) {
+                MainView(session: session)
+                    .frame(minWidth: 1_180, minHeight: 780)
+            } else {
                 WelcomeView(
                     recentProjects: recentProjects,
-                    newProject: { guarded(startNewProject) },
-                    openProject: { guarded(browseForProject) },
-                    openRecent: { url in guarded { open(url) } }
+                    newProject: { workspace.startNewProject() },
+                    openProject: { browseForProject() },
+                    openRecent: { url in open(url) }
                 )
-            } else {
-                MainView(document: document)
-                    .frame(minWidth: 1_180, minHeight: 780)
+                .frame(
+                    maxWidth: showsTabBar ? .infinity : nil,
+                    maxHeight: showsTabBar ? .infinity : nil
+                )
+                .toolbar {
+                    // A window without toolbar items has a shorter title bar,
+                    // so the tabs would jump on every switch to this one.
+                    if showsTabBar {
+                        ToolbarItem { Text("").accessibilityHidden(true) }
+                    }
+                }
             }
         }
-        // Recording here rather than at each call site means every route to a
-        // file — open, save, save-as, and a recent-list click — lands in the
-        // list, and none can be forgotten later.
-        .onChange(of: document.fileURL) { url in
-            if let url { recentProjects.record(url) }
+        .onChange(of: workspace.tabs.map(\.id)) { _ in
+            sessions.keepOnly(workspace.tabs)
         }
         .onReceive(NotificationCenter.default.publisher(for: .cadDocumentCommand)) { notification in
-            guard case .showWelcome? = notification.object as? DocumentCommand else { return }
-            isShowingWelcome = true
+            handle(notification)
         }
-        .confirmationDialog(
-            "Your project has unsaved changes.",
-            isPresented: Binding(
-                get: { pendingWelcomeAction != nil },
-                set: { if !$0 { pendingWelcomeAction = nil } }
+        .alert(item: $alert) { content in
+            Alert(
+                title: Text(content.title),
+                message: Text(content.message),
+                dismissButton: .default(Text("OK"))
             )
-        ) {
-            Button("Save…") { saveThenRunPendingAction() }
-            Button("Don't Save", role: .destructive) {
-                let action = pendingWelcomeAction
-                pendingWelcomeAction = nil
-                action?()
-            }
-            Button("Cancel", role: .cancel) { pendingWelcomeAction = nil }
-        } message: {
-            Text("Opening another project will discard them.")
-        }
-        .alert(
-            "Could not open project",
-            isPresented: Binding(
-                get: { openFailure != nil },
-                set: { if !$0 { openFailure = nil } }
-            )
-        ) {
-            Button("OK", role: .cancel) { openFailure = nil }
-        } message: {
-            Text(openFailure ?? "")
         }
     }
 
-    // MARK: - Actions
-
-    /// At launch the document is always pristine, so this is a no-op then.
-    /// It matters when the welcome screen is reopened mid-session.
-    private func guarded(_ action: @escaping () -> Void) {
-        guard document.hasUnsavedChanges else {
-            action()
-            return
-        }
-        pendingWelcomeAction = action
+    /// At launch there is nothing to switch between, only the welcome screen.
+    private var showsTabBar: Bool {
+        workspace.tabs.count > 1 || !workspace.activeTab.isStartPage
     }
 
-    private func saveThenRunPendingAction() {
-        let action = pendingWelcomeAction
-        pendingWelcomeAction = nil
-        do {
-            if try document.save() {
-                action?()
-                return
-            }
-            guard
-                let url = ProjectPanels.chooseProjectSaveLocation(suggestedName: document.displayName)
-            else { return }
-            try document.save(to: url)
-            action?()
-        } catch {
-            openFailure = error.localizedDescription
+    // MARK: - Commands
+
+    private func handle(_ notification: Notification) {
+        guard let command = notification.object as? DocumentCommand else { return }
+        switch command {
+        case .new: finishingEdits { workspace.startNewProject() }
+        case .open: finishingEdits { browseForProject() }
+        case .showWelcome: finishingEdits { workspace.showStartPage() }
+        case .closeTab: finishingEdits { closeActiveTab() }
+        case .save: save(workspace.activeTab, forcingPrompt: false)
+        case .saveAs: save(workspace.activeTab, forcingPrompt: true)
+        // Handled by the editor and its Run tab, which hold what they act on.
+        case .exportSolverDeck, .exportSTL, .importSTL, .zoomToFit, .exportResults: break
         }
     }
 
-    private func startNewProject() {
-        document.resetToNewDocument()
-        isShowingWelcome = false
+    /// Runs `action` once the text field being edited has written its value
+    /// into the document. Some fields only do that when they lose focus, and
+    /// a tab that leaves the screen first would drop what was typed.
+    private func finishingEdits(_ action: @escaping () -> Void) {
+        NSApp.keyWindow?.makeFirstResponder(nil)
+        DispatchQueue.main.async(execute: action)
     }
+
+    // MARK: - Opening
 
     private func browseForProject() {
         guard let url = ProjectPanels.chooseProjectToOpen() else { return }
@@ -110,14 +102,141 @@ struct RootView: View {
     }
 
     private func open(_ url: URL) {
+        if let existing = workspace.tab(showing: url), existing.id != workspace.activeTabID {
+            workspace.activate(existing.id)
+            recentProjects.record(url)
+            return
+        }
+
+        // Read before asking anything, so a file that cannot be opened says so
+        // straight away and leaves every tab as it was.
+        let document = CADDocument()
         do {
             try document.load(from: url)
-            isShowingWelcome = false
+            guard try place(document, from: url) else { return }
+            recentProjects.record(url)
         } catch {
             // A project that has been moved or deleted is the common case, so
-            // the row stays in the list and the reason is shown rather than
+            // it stays in the recent list and the reason is shown rather than
             // the click doing nothing.
-            openFailure = error.localizedDescription
+            alert = AlertContent(title: "Could not open project", message: message(for: error))
         }
+    }
+
+    /// Puts a loaded project in a tab, asking which one if the active tab
+    /// already holds a project. False if the user backed out.
+    private func place(_ document: CADDocument, from url: URL) throws -> Bool {
+        let current = workspace.activeTab
+        guard let currentDocument = current.document, !workspace.activeTabIsVacant else {
+            workspace.openInActiveTab(document)
+            return true
+        }
+
+        // Opening the file that is already in front reloads it from disk. A
+        // second tab is not on offer: both would save over the same file.
+        let isReload = workspace.tab(showing: url)?.id == current.id
+        if !isReload {
+            switch ProjectPanels.askWhereToOpen(
+                document.displayName,
+                currentProject: currentDocument.displayName
+            ) {
+            case .newTab:
+                workspace.openInNewTab(document)
+                return true
+            case .currentTab:
+                break
+            case nil:
+                return false
+            }
+        }
+
+        guard confirmLeaving(current) else { return false }
+        // Saving on the way out may have rewritten this very file. What was
+        // read before that is stale, and saving it again would undo the save.
+        try document.load(from: url)
+        workspace.openInActiveTab(document)
+        return true
+    }
+
+    // MARK: - Closing
+
+    private func closeActiveTab() {
+        // With only the welcome screen left there is no tab to close.
+        guard showsTabBar else {
+            NSApp.keyWindow?.performClose(nil)
+            return
+        }
+        close(workspace.activeTab)
+    }
+
+    private func close(_ tab: ProjectTab) {
+        // Show what the question is about.
+        if tab.document?.hasUnsavedChanges == true { workspace.activate(tab.id) }
+        guard confirmLeaving(tab) else { return }
+        workspace.close(tab.id)
+    }
+
+    /// Asks before a project leaves its tab, if that would lose anything:
+    /// unsaved changes, or a simulation that is still running.
+    private func confirmLeaving(_ tab: ProjectTab) -> Bool {
+        guard let session = sessions.session(for: tab) else { return true }
+        let name = session.document.displayName
+
+        if session.document.hasUnsavedChanges {
+            switch ProjectPanels.askToSaveChanges(
+                to: name,
+                simulationIsRunning: session.runner.isRunning
+            ) {
+            case .save: return save(tab, forcingPrompt: false)
+            case .discard: return true
+            case .cancel: return false
+            }
+        }
+        if session.runner.isRunning {
+            return ProjectPanels.confirmStoppingSimulation(of: name)
+        }
+        return true
+    }
+
+    // MARK: - Saving
+
+    /// False if the project was not written, including when the user cancelled
+    /// the save panel — a caller about to discard it must then not go ahead.
+    @discardableResult
+    private func save(_ tab: ProjectTab, forcingPrompt: Bool) -> Bool {
+        guard let session = sessions.session(for: tab) else { return false }
+        let document = session.document
+        do {
+            if forcingPrompt || document.fileURL == nil {
+                guard let url = ProjectPanels.chooseProjectSaveLocation(
+                    suggestedName: document.displayName
+                ) else { return false }
+                if let other = workspace.tab(showing: url), other.id != tab.id {
+                    alert = AlertContent(
+                        title: "Could not save project",
+                        message: "“\(url.lastPathComponent)” is open in another tab. Close that tab first, or save under a different name."
+                    )
+                    return false
+                }
+                try document.save(to: url)
+            } else {
+                _ = try document.save()
+            }
+        } catch {
+            alert = AlertContent(title: "Could not save project", message: message(for: error))
+            return false
+        }
+
+        if let url = document.fileURL {
+            recentProjects.record(url)
+            // The Run tab does this too, but only while it is showing, and an
+            // untitled project's runs have to move to its file either way.
+            session.runner.loadHistory(for: url)
+        }
+        return true
+    }
+
+    private func message(for error: Error) -> String {
+        (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
     }
 }

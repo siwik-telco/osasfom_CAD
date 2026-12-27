@@ -525,6 +525,12 @@ begin → end.</sub>
 | CSV | write | S11 sweep |
 | Touchstone `.s1p` | write | S-parameters with phase |
 
+**Tabs.** Several projects can be open at once, in tabs across the top of the
+window. **File ▸ Open… (⌘O)** asks whether the project goes in a new tab or
+replaces the one in the current tab; **New (⌘N)** always gets a tab of its own,
+and **⌘W** closes one. Each tab keeps its own undo history, camera and results,
+and a simulation keeps running while another tab is in front.
+
 The project file and the solver deck are deliberately different documents: the
 project stores **expressions** and is the editable source; the deck stores
 **resolved metres** and is a one-way export.
@@ -556,7 +562,7 @@ Sources
 │   ├── Simulation/          domain, boundaries, mesh, ports, monitors, solver
 │   ├── Resolve/             expressions → resolved geometry + diagnostics
 │   ├── IO/                  project file, legacy import, STL in/out, solver deck
-│   └── Document/            document, snapshot undo, recent projects
+│   └── Document/            document, snapshot undo, open tabs, recent projects
 ├── osasfom_cadRender        1 100 lines — scene reconciliation, geometry factory
 ├── osasfom_cadSolver        5 000 lines — Yee engine, mesher, ports, far field,
 │                            surface fields

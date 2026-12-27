@@ -3,6 +3,12 @@ import SwiftUI
 import osasfom_cadCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // Projects have tabs of their own inside the window. The system's
+        // window tabs would add a second bar with a second meaning.
+        NSWindow.allowsAutomaticWindowTabbing = false
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
@@ -16,11 +22,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 @main
 struct osasfom_cad: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @StateObject private var document = CADDocument(state: CADModelState(name: "Untitled"))
+    @StateObject private var workspace = ProjectWorkspace()
 
     var body: some Scene {
         WindowGroup {
-            RootView(document: document)
+            RootView(workspace: workspace)
                 .onAppear {
                     NSApp.activate(ignoringOtherApps: true)
                 }
@@ -33,20 +39,21 @@ struct osasfom_cad: App {
         // Undo is a snapshot stack on the document rather than UndoManager, so
         // the standard menu items are replaced with ones that drive it.
         CommandGroup(replacing: .undoRedo) {
-            Button(document.undoActionName.map { "Undo \($0)" } ?? "Undo") {
-                document.undo()
+            if let document = workspace.activeTab.document {
+                UndoMenuItems(document: document)
+            } else {
+                Button("Undo") {}
+                    .keyboardShortcut("z", modifiers: .command)
+                    .disabled(true)
+                Button("Redo") {}
+                    .keyboardShortcut("z", modifiers: [.command, .shift])
+                    .disabled(true)
             }
-            .keyboardShortcut("z", modifiers: .command)
-            .disabled(!document.canUndo)
-
-            Button(document.redoActionName.map { "Redo \($0)" } ?? "Redo") {
-                document.redo()
-            }
-            .keyboardShortcut("z", modifiers: [.command, .shift])
-            .disabled(!document.canRedo)
         }
 
-        CommandGroup(replacing: .saveItem) {
+        // Replaced rather than added to: the default here is New Window, and
+        // a second window would show these same tabs.
+        CommandGroup(replacing: .newItem) {
             Button("New") { postDocumentCommand(.new) }
                 .keyboardShortcut("n", modifiers: .command)
 
@@ -54,6 +61,11 @@ struct osasfom_cad: App {
                 .keyboardShortcut("o", modifiers: .command)
 
             Button("Welcome Screen") { postDocumentCommand(.showWelcome) }
+        }
+
+        CommandGroup(replacing: .saveItem) {
+            Button("Close Tab") { postDocumentCommand(.closeTab) }
+                .keyboardShortcut("w", modifiers: .command)
 
             Divider()
 
@@ -82,5 +94,25 @@ struct osasfom_cad: App {
             Button("Zoom to Fit") { postDocumentCommand(.zoomToFit) }
                 .keyboardShortcut("0", modifiers: .command)
         }
+    }
+}
+
+/// The front tab's undo and redo. A view of its own so that it observes the
+/// document, and moves to another one along with the tab.
+private struct UndoMenuItems: View {
+    @ObservedObject var document: CADDocument
+
+    var body: some View {
+        Button(document.undoActionName.map { "Undo \($0)" } ?? "Undo") {
+            document.undo()
+        }
+        .keyboardShortcut("z", modifiers: .command)
+        .disabled(!document.canUndo)
+
+        Button(document.redoActionName.map { "Redo \($0)" } ?? "Redo") {
+            document.redo()
+        }
+        .keyboardShortcut("z", modifiers: [.command, .shift])
+        .disabled(!document.canRedo)
     }
 }

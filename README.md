@@ -529,7 +529,8 @@ begin → end.</sub>
 window. **File ▸ Open… (⌘O)** asks whether the project goes in a new tab or
 replaces the one in the current tab; **New (⌘N)** always gets a tab of its own,
 and **⌘W** closes one. Each tab keeps its own undo history, camera and results,
-and a simulation keeps running while another tab is in front.
+and a simulation keeps running while another tab is in front. Closing a tab
+asks about unsaved changes, and quitting asks for every tab that has some.
 
 The project file and the solver deck are deliberately different documents: the
 project stores **expressions** and is the editable source; the deck stores

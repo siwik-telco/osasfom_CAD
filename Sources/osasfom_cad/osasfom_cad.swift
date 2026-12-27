@@ -3,6 +3,10 @@ import SwiftUI
 import osasfom_cadCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Asks about whatever quitting would lose, and answers whether to go
+    /// ahead. Set by the root view, which is what knows the open tabs.
+    var confirmQuit: (() -> Bool)?
+
     func applicationWillFinishLaunching(_ notification: Notification) {
         // Projects have tabs of their own inside the window. The system's
         // window tabs would add a second bar with a second meaning.
@@ -12,6 +16,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// Every way out leads here: ⌘Q, the Dock, logging out, and the window's
+    /// close button (see `CloseButtonQuits`).
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let confirmQuit else { return .terminateNow }
+        // Answered a turn later, so that a field still being edited has
+        // written its value and counts as an unsaved change.
+        finishingEdits { sender.reply(toApplicationShouldTerminate: confirmQuit()) }
+        return .terminateLater
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -26,7 +40,7 @@ struct osasfom_cad: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(workspace: workspace)
+            RootView(workspace: workspace, appDelegate: appDelegate)
                 .onAppear {
                     NSApp.activate(ignoringOtherApps: true)
                 }

@@ -10,6 +10,7 @@ import osasfom_cadCore
 /// to know about. The editor only ever sees the one project it is showing.
 struct RootView: View {
     @ObservedObject var workspace: ProjectWorkspace
+    let appDelegate: AppDelegate
     @StateObject private var sessions = EditorSessions()
     @StateObject private var recentProjects = RecentProjects()
 
@@ -50,6 +51,8 @@ struct RootView: View {
                 }
             }
         }
+        .background(CloseButtonQuits())
+        .onAppear { appDelegate.confirmQuit = { confirmLeavingAllTabs() } }
         .onChange(of: workspace.tabs.map(\.id)) { _ in
             sessions.keepOnly(workspace.tabs)
         }
@@ -84,14 +87,6 @@ struct RootView: View {
         // Handled by the editor and its Run tab, which hold what they act on.
         case .exportSolverDeck, .exportSTL, .importSTL, .zoomToFit, .exportResults: break
         }
-    }
-
-    /// Runs `action` once the text field being edited has written its value
-    /// into the document. Some fields only do that when they lose focus, and
-    /// a tab that leaves the screen first would drop what was typed.
-    private func finishingEdits(_ action: @escaping () -> Void) {
-        NSApp.keyWindow?.makeFirstResponder(nil)
-        DispatchQueue.main.async(execute: action)
     }
 
     // MARK: - Opening
@@ -170,10 +165,15 @@ struct RootView: View {
     }
 
     private func close(_ tab: ProjectTab) {
-        // Show what the question is about.
-        if tab.document?.hasUnsavedChanges == true { workspace.activate(tab.id) }
         guard confirmLeaving(tab) else { return }
         workspace.close(tab.id)
+    }
+
+    /// Goes through the tabs one by one before quitting. The first Cancel
+    /// calls it off; nothing has been closed by then, so a project answered
+    /// with Don't Save before it is still open, changes and all.
+    private func confirmLeavingAllTabs() -> Bool {
+        workspace.tabs.allSatisfy(confirmLeaving)
     }
 
     /// Asks before a project leaves its tab, if that would lose anything:
@@ -183,6 +183,8 @@ struct RootView: View {
         let name = session.document.displayName
 
         if session.document.hasUnsavedChanges {
+            // Show what the question is about.
+            workspace.activate(tab.id)
             switch ProjectPanels.askToSaveChanges(
                 to: name,
                 simulationIsRunning: session.runner.isRunning
@@ -238,5 +240,40 @@ struct RootView: View {
 
     private func message(for error: Error) -> String {
         (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+    }
+}
+
+/// Runs `action` once the text field being edited has written its value into
+/// the document. Some fields only do that when they lose focus, and a tab that
+/// leaves the screen first would drop what was typed.
+///
+/// SwiftUI reports the lost focus when the run loop next goes idle, and a timer
+/// fires only after that; a block handed to the run loop comes too early. The
+/// main queue will not do either: while the app holds off quitting, a queue
+/// that was busy when that began never gets to its next block.
+@MainActor
+func finishingEdits(_ action: @escaping @MainActor () -> Void) {
+    NSApp.keyWindow?.makeFirstResponder(nil)
+    let timer = Timer(timeInterval: 0, repeats: false) { _ in
+        MainActor.assumeIsolated(action)
+    }
+    RunLoop.main.add(timer, forMode: .common)
+}
+
+/// Makes the window's close button quit instead of closing the window.
+///
+/// Closing the only window ends the app anyway, but by then the window is gone
+/// and Cancel would have nothing to go back to. Quitting asks first.
+private struct CloseButtonQuits: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { WindowObserver() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    private final class WindowObserver: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let button = window?.standardWindowButton(.closeButton)
+            button?.target = NSApp
+            button?.action = #selector(NSApplication.terminate(_:))
+        }
     }
 }

@@ -69,12 +69,28 @@ public final class RunHistoryStore {
 
     /// Returns an empty history rather than throwing: a missing or unreadable
     /// history file must never stop a project from opening.
+    ///
+    /// Run numbers come back unique even if the file's are not. Numbering used
+    /// to restart at 1 on every launch, so files written before that was fixed
+    /// repeat them. The file itself is left alone until the next save.
     public func load(project: URL?) -> [RunRecord] {
         guard let data = try? Data(contentsOf: fileURL(for: project)) else { return [] }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         guard let records = try? decoder.decode([RunRecord].self, from: data) else { return [] }
-        return records
+        return Self.withUniqueIDs(records)
+    }
+
+    /// The first run to use a number keeps it; later ones that repeat it move
+    /// to the end of the sequence, in order.
+    static func withUniqueIDs(_ records: [RunRecord]) -> [RunRecord] {
+        var used = Set<Int>()
+        var next = (records.map(\.id).max() ?? 0) + 1
+        return records.map { record in
+            if used.insert(record.id).inserted { return record }
+            defer { next += 1 }
+            return record.renumbered(next)
+        }
     }
 
     @discardableResult

@@ -979,7 +979,17 @@ public enum ExcitationWaveformSampler {
 /// function of frequency, and one that is allowed to refuse.
 public protocol PortRecorder: AnyObject {
     var extensionName: String { get }
+    /// When each `voltage` sample was taken.
     var timeSeconds: [Double] { get }
+    /// When each `current` sample was taken: half a timestep *before* the
+    /// voltage beside it.
+    ///
+    /// Leap-frog never holds E and H at the same instant. A port reads both
+    /// straight after the voltage update, when H is still the one from half a
+    /// step earlier. Transforming the two with one clock rotates every
+    /// impedance by ωΔt/2, enough to show a lossless load as one that absorbs
+    /// or generates power.
+    var currentTimeSeconds: [Double] { get }
     /// Modal voltage for a lumped port; modal transverse-E amplitude for a
     /// waveguide. Either way, the quantity that pairs with `current` through
     /// `referenceImpedance`.
@@ -1047,6 +1057,7 @@ public final class LumpedPortExtension: EngineExtension, PortRecorder {
     private let dT: () -> Double
 
     public private(set) var timeSeconds: [Double] = []
+    public private(set) var currentTimeSeconds: [Double] = []
     public private(set) var voltage: [Double] = []
     public private(set) var current: [Double] = []
 
@@ -1117,6 +1128,7 @@ public final class LumpedPortExtension: EngineExtension, PortRecorder {
         i /= Double(edges.count)
 
         timeSeconds.append(t)
+        currentTimeSeconds.append(t - dT() / 2)
         voltage.append(v)
         current.append(i)
     }
@@ -1260,12 +1272,18 @@ public final class WaveguidePortExtension: EngineExtension, PortRecorder {
         public let eLength: Double
         /// Length of the dual (H) edge, metres. `curr / hLength` is H.
         public let hLength: Double
+        /// Share of the H half a cell above the plane when interpolating H
+        /// onto it; the H half a cell below takes the rest. One half on an
+        /// even mesh, and one-sided at a domain face, where only one of the
+        /// two exists.
+        public let upperHShare: Double
 
-        public init(pos: (Int, Int, Int), weight: Double, eLength: Double, hLength: Double) {
+        public init(pos: (Int, Int, Int), weight: Double, eLength: Double, hLength: Double, upperHShare: Double) {
             self.pos = pos
             self.weight = weight
             self.eLength = eLength
             self.hLength = hLength
+            self.upperHShare = upperHShare
         }
     }
 
@@ -1278,6 +1296,17 @@ public final class WaveguidePortExtension: EngineExtension, PortRecorder {
     private let eIndex: Int
     /// Axis index the modal transverse H field points along.
     private let hIndex: Int
+    /// Axis index the mode travels along: the one neither field uses.
+    private let propagationIndex: Int
+    /// Sign of H, relative to E, in a mode travelling along the *positive*
+    /// propagation axis.
+    ///
+    /// Power flows along E × H, so this depends on how the three axes are
+    /// arranged, not only on the direction of travel: with the broad wall on
+    /// x and E on y a +z mode has H negative; swap the two and it is positive.
+    /// Assuming the first case for both turns |S11| into 1/|S11| on every
+    /// port drawn the other way up.
+    private let forwardHSign: Double
     /// Edges the source drives.
     private let drive: [Sample]
     /// Edges the mode amplitude is read from, one region-depth downstream.
@@ -1298,6 +1327,7 @@ public final class WaveguidePortExtension: EngineExtension, PortRecorder {
     private let dT: () -> Double
 
     public private(set) var timeSeconds: [Double] = []
+    public private(set) var currentTimeSeconds: [Double] = []
     public private(set) var voltage: [Double] = []
     public private(set) var current: [Double] = []
 
@@ -1321,6 +1351,8 @@ public final class WaveguidePortExtension: EngineExtension, PortRecorder {
         self.handle = handle
         self.eIndex = eIndex
         self.hIndex = hIndex
+        self.propagationIndex = 3 - eIndex - hIndex
+        self.forwardHSign = (hIndex + 1) % 3 == eIndex ? -1 : 1
         self.drive = drive
         self.probe = probe
         self.weightNorm = probe.reduce(0) { $0 + $1.weight * $1.weight }
@@ -1373,19 +1405,43 @@ public final class WaveguidePortExtension: EngineExtension, PortRecorder {
         var hAmplitude = 0.0
         for sample in probe {
             let volt = engine.getVolt(eIndex, sample.pos.0, sample.pos.1, sample.pos.2)
-            let curr = engine.getCurr(hIndex, sample.pos.0, sample.pos.1, sample.pos.2)
             eAmplitude += volt / sample.eLength * sample.weight
-            hAmplitude += curr / sample.hLength * sample.weight
+            hAmplitude += transverseCurrent(engine, at: sample) / sample.hLength * sample.weight
         }
         eAmplitude /= weightNorm
         hAmplitude /= weightNorm
 
         timeSeconds.append(t)
+        currentTimeSeconds.append(t - dT() / 2)
         voltage.append(eAmplitude)
         // Same sign convention as the lumped port: positive current flows out
-        // of the port into the structure, so a forward-travelling mode gives
-        // V/I = +Z. `orientation` carries the reversed case.
-        current.append(-hAmplitude * orientation)
+        // of the port into the structure, so a mode travelling the way the
+        // port launches gives V/I = +Z. `forwardHSign` carries which way up
+        // the cross-section is, `orientation` the reversed case.
+        current.append(hAmplitude * forwardHSign * orientation)
+    }
+
+    /// H on the probe plane itself.
+    ///
+    /// Transverse H is stored half a cell either side of the plane E lives on.
+    /// Reading only the upper one shifts its phase by half a cell of travel,
+    /// in opposite senses for the two directions a port can face.
+    private func transverseCurrent(_ engine: Engine, at sample: Sample) -> Double {
+        var below = sample.pos
+        switch propagationIndex {
+        case 0: below.0 -= 1
+        case 1: below.1 -= 1
+        default: below.2 -= 1
+        }
+        let share = sample.upperHShare
+        var value = 0.0
+        if share > 0 {
+            value += share * engine.getCurr(hIndex, sample.pos.0, sample.pos.1, sample.pos.2)
+        }
+        if share < 1 {
+            value += (1 - share) * engine.getCurr(hIndex, below.0, below.1, below.2)
+        }
+        return value
     }
 
     public func doPreCurrentUpdates() {}
@@ -1475,6 +1531,17 @@ extension WaveguidePortExtension {
         let vUpper = nearestIndex(vLines, unit.toMeters(port.bounds.maximum[narrow]))
         guard uUpper > uLower, vUpper > vLower else { return nil }
 
+        // Linear interpolation of H from half a cell either side onto the
+        // plane, by distance: the nearer one, in the thinner cell, counts for
+        // more. A plane on a domain face has H on one side only.
+        func upperHShare(onPlane plane: Int) -> Double {
+            guard plane > 0 else { return 1 }
+            guard plane < dLines.count - 1 else { return 0 }
+            let above = dLines[plane + 1] - dLines[plane]
+            let below = dLines[plane] - dLines[plane - 1]
+            return below / (above + below)
+        }
+
         let mode = max(port.modeIndex, 1)
         var drive: [Sample] = []
         var probe: [Sample] = []
@@ -1509,7 +1576,13 @@ extension WaveguidePortExtension {
                     let eLength = op.getEdgeLength(vIndex, pos)
                     let hLength = op.getEdgeLength(uIndex, pos, dualMesh: true)
                     guard eLength > 0, hLength > 0 else { return nil }
-                    return Sample(pos: pos, weight: weight, eLength: eLength, hLength: hLength)
+                    return Sample(
+                        pos: pos,
+                        weight: weight,
+                        eLength: eLength,
+                        hLength: hLength,
+                        upperHShare: upperHShare(onPlane: plane)
+                    )
                 }
                 if let s = sample(onPlane: launchIndex) { drive.append(s) }
                 if let s = sample(onPlane: probeIndex) { probe.append(s) }
@@ -1557,6 +1630,26 @@ public enum PortSpectrum {
         return (re, im)
     }
 
+    /// The port's voltage at `f`.
+    static func voltage(_ port: PortRecorder, atHertz f: Double) -> (real: Double, imag: Double) {
+        dft(time: port.timeSeconds, values: port.voltage, atHertz: f)
+    }
+
+    /// The port's current at `f`, on its own clock (see
+    /// `PortRecorder.currentTimeSeconds`), so it is in phase with `voltage`.
+    static func current(_ port: PortRecorder, atHertz f: Double) -> (real: Double, imag: Double) {
+        dft(time: port.currentTimeSeconds, values: port.current, atHertz: f)
+    }
+
+    /// Power the port delivers into the structure, ½ Re(V · I*). `nil` when it
+    /// comes out zero or negative, which leaves nothing to normalise by.
+    static func acceptedPower(_ port: PortRecorder, atHertz f: Double) -> Double? {
+        let v = voltage(port, atHertz: f)
+        let i = current(port, atHertz: f)
+        let power = 0.5 * (v.real * i.real + v.imag * i.imag)
+        return power > 0 ? power : nil
+    }
+
     /// S11 dla portu jednoportowego wzbudzanego: a = (V+Z0 I)/2/sqrt(Z0),
     /// b = (V-Z0 I)/2/sqrt(Z0), S11 = b/a.
     /// Complex reflection coefficient Γ = b/a at `f`.
@@ -1573,8 +1666,8 @@ public enum PortSpectrum {
         // so there is no meaningful Γ — better to report nothing than a
         // number computed from an impedance that does not exist.
         guard let z0 = port.referenceImpedance(atHertz: f), z0 > 0, z0.isFinite else { return nil }
-        let v = dft(time: port.timeSeconds, values: port.voltage, atHertz: f)
-        let i = dft(time: port.timeSeconds, values: port.current, atHertz: f)
+        let v = voltage(port, atHertz: f)
+        let i = current(port, atHertz: f)
         let aRe = (v.real + z0 * i.real) / 2, aIm = (v.imag + z0 * i.imag) / 2
         let bRe = (v.real - z0 * i.real) / 2, bIm = (v.imag - z0 * i.imag) / 2
 
@@ -1669,7 +1762,9 @@ public struct S11PlotDomain: Hashable, Sendable {
 /// so a later change to those variables is visible as a diff against any
 /// past run.
 public struct RunRecord: Identifiable, Codable, Sendable {
-    public let id: Int
+    /// The run number shown to the user. Unique within one project's history,
+    /// which selection, labels and deletion all rely on.
+    public private(set) var id: Int
     public let timestamp: Date
     /// Variable name -> resolved value, at the moment this run started. This
     /// is what makes two runs comparable: it says what the model *was*.
@@ -1709,6 +1804,13 @@ public struct RunRecord: Identifiable, Codable, Sendable {
     }
 
     public var cellCount: Int { gridSize.0 * gridSize.1 * gridSize.2 }
+
+    /// The same run under another number.
+    func renumbered(_ id: Int) -> RunRecord {
+        var copy = self
+        copy.id = id
+        return copy
+    }
 
     /// The deepest point of the sweep — the number a run is usually judged by.
     public var deepestDip: S11Point? {
@@ -1911,6 +2013,26 @@ public final class SimulationRunner: ObservableObject {
             return
         }
         history = stored
+        nextRunID = Self.firstFreeRunID(after: stored)
+    }
+
+    /// One past the highest number in use, so numbering carries on from the
+    /// stored runs instead of starting at 1 again after every launch.
+    private static func firstFreeRunID(after runs: [RunRecord]) -> Int {
+        (runs.map(\.id).max() ?? 0) + 1
+    }
+
+    /// Adds a finished run under the next free number.
+    ///
+    /// The number is given out here rather than when the run starts: a run can
+    /// take an hour, and the history it lands in may have changed by then.
+    func appendToHistory(_ record: RunRecord) {
+        let id = max(nextRunID, Self.firstFreeRunID(after: history))
+        nextRunID = id + 1
+        history.append(record.renumbered(id))
+        // Persisted immediately: a run can take an hour, and losing
+        // it to a crash or a quit afterwards would be galling.
+        historyStore.save(history, project: historyProjectURL)
     }
 
     private let historyStore: RunHistoryStore
@@ -2299,7 +2421,6 @@ public final class SimulationRunner: ObservableObject {
         let farFieldSnapshot = farFieldExtension
         let farFieldAngleStep = setup.farField.effectiveAngularStepDegrees
         let surfaceFieldSnapshot = surfaceFieldRecorder
-        let runID = nextRunID
         let variableSnapshot = resolved.variables.values
         let gridSizeForHistory = op.numLines
 
@@ -2307,7 +2428,6 @@ public final class SimulationRunner: ObservableObject {
         self.lastImpedanceOhm = impedanceOhm
         self.sweptFrequencyRange = frequency
         self.plotRange = frequency
-        self.nextRunID += 1
 
         let task = Task.detached(priority: .userInitiated) { [weak self] in
             var done: UInt = 0
@@ -2418,7 +2538,7 @@ public final class SimulationRunner: ObservableObject {
             let surfaceMaps = Self.evaluateSurfaceFields(surfaceFieldSnapshot, port: excited)
 
             let record = RunRecord(
-                id: runID,
+                id: 0, // numbered by `appendToHistory`
                 timestamp: Date(),
                 variableSnapshot: variableSnapshot,
                 sweptFrequencyRange: frequency,
@@ -2438,10 +2558,7 @@ public final class SimulationRunner: ObservableObject {
                 self.s11Spectrum = finalSpectrum
                 self.farFieldPatterns = patterns
                 self.surfaceFieldMaps = surfaceMaps
-                self.history.append(record)
-                // Persisted immediately: a run can take an hour, and losing
-                // it to a crash or a quit afterwards would be galling.
-                self.historyStore.save(self.history, project: self.historyProjectURL)
+                self.appendToHistory(record)
             }
         }
         currentTask = task
@@ -2469,12 +2586,7 @@ public final class SimulationRunner: ObservableObject {
             var reflection: Double?
 
             if let port {
-                let v = PortSpectrum.dft(time: port.timeSeconds, values: port.voltage, atHertz: frequency)
-                let i = PortSpectrum.dft(time: port.timeSeconds, values: port.current, atHertz: frequency)
-                // P_accepted = ½ Re(V · I*).
-                let power = 0.5 * (v.real * i.real + v.imag * i.imag)
-                if power > 0 { accepted = power }
-
+                accepted = PortSpectrum.acceptedPower(port, atHertz: frequency)
                 let s11Db = PortSpectrum.s11(port: port, atHertz: frequency)
                 if s11Db.isFinite { reflection = pow(10, s11Db / 20) }
             }
@@ -2504,14 +2616,7 @@ public final class SimulationRunner: ObservableObject {
 
         return recorder.frequenciesHertz.indices.map { index in
             let frequency = recorder.frequenciesHertz[index]
-            var accepted: Double?
-            if let port {
-                let v = PortSpectrum.dft(time: port.timeSeconds, values: port.voltage, atHertz: frequency)
-                let i = PortSpectrum.dft(time: port.timeSeconds, values: port.current, atHertz: frequency)
-                // P_accepted = ½ Re(V · I*).
-                let power = 0.5 * (v.real * i.real + v.imag * i.imag)
-                if power > 0 { accepted = power }
-            }
+            let accepted = port.flatMap { PortSpectrum.acceptedPower($0, atHertz: frequency) }
             return recorder.map(frequencyIndex: index, acceptedPowerWatts: accepted)
         }
     }

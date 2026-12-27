@@ -113,10 +113,15 @@ final class FarFieldRunTests: XCTestCase {
         XCTAssertNotNil(pattern.reflectionCoefficient, "and its S11 supplies the mismatch term")
         XCTAssertTrue(pattern.supports(.realizedGain))
 
+        // A PEC dipole in vacuum is lossless: everything the port delivers has
+        // to come back out through the far-field surface. The two powers are
+        // measured independently, so this checks the whole chain at once.
         let efficiency = try XCTUnwrap(pattern.radiationEfficiency)
-        XCTAssertGreaterThan(efficiency, 0)
-        XCTAssertLessThanOrEqual(efficiency, 1)
-        // A PEC dipole in vacuum is lossless, so gain should track directivity.
-        XCTAssertLessThanOrEqual(try XCTUnwrap(pattern.peakGainDbi), pattern.peakDirectivityDbi + 1e-9)
+        XCTAssertEqual(efficiency, 1, accuracy: FarFieldPattern.powerBalanceTolerance)
+        XCTAssertFalse(pattern.exceedsPowerBalance)
+        XCTAssertEqual(
+            try XCTUnwrap(pattern.peakGainDbi), pattern.peakDirectivityDbi, accuracy: 0.25,
+            "and gain tracks directivity"
+        )
     }
 }

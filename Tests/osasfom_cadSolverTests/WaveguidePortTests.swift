@@ -170,6 +170,82 @@ final class WaveguidePortTests: XCTestCase {
         XCTAssertFalse(runner.isRunning)
     }
 
+    // MARK: - Orientation
+
+    /// WR-90 with the propagation axis and the broad wall on any two axes.
+    private func makeState(direction: Axis, broad: Axis, reversed: Bool) -> CADModelState {
+        let narrow = Axis.allCases.first { $0 != direction && $0 != broad }!
+        var guide = Vec3.zero
+        guide[broad] = a; guide[narrow] = b; guide[direction] = guideLength
+        var portLower = Vec3.zero, portUpper = guide
+        portLower[direction] = guideLength / 3
+        portUpper[direction] = guideLength / 3 + 4
+
+        func bounds(_ lower: Vec3, _ upper: Vec3) -> BoundsExpression {
+            BoundsExpression(
+                xMin: Expression(lower.x), xMax: Expression(upper.x),
+                yMin: Expression(lower.y), yMax: Expression(upper.y),
+                zMin: Expression(lower.z), zMax: Expression(upper.z)
+            )
+        }
+        func wall(_ axis: Axis) -> BoundaryCondition { axis == direction ? .pml : .electric }
+
+        var state = makeState()
+        state.simulation.domain = DomainSettings(mode: .manual, manualBounds: bounds(.zero, guide))
+        state.simulation.boundaries = BoundarySettings(
+            xMin: wall(.x), xMax: wall(.x),
+            yMin: wall(.y), yMax: wall(.y),
+            zMin: wall(.z), zMax: wall(.z),
+            pmlCellCount: 8
+        )
+        state.simulation.ports[0].region = bounds(portLower, portUpper)
+        state.simulation.ports[0].direction = direction
+        state.simulation.ports[0].isReversed = reversed
+        return state
+    }
+
+    /// Turning the whole guide in space cannot change its return loss.
+    ///
+    /// The sign of H in a forward mode depends on which way up the
+    /// cross-section is, and the port used to assume one of the two. Drawn the
+    /// other way, a guide that reflected −12 dB reported +12 dB.
+    @MainActor
+    func testReturnLossDoesNotDependOnHowTheGuideIsTurned() async throws {
+        for reversed in [false, true] {
+            var reference: [Double]?
+            for direction in Axis.allCases {
+                for broad in Axis.allCases where broad != direction {
+                    let label = "along \(direction), broad wall on \(broad), reversed \(reversed)"
+                    let store = RunHistoryStore(
+                        directory: FileManager.default.temporaryDirectory
+                            .appendingPathComponent("osasfom-guide-\(UUID().uuidString)")
+                    )
+                    defer { store.clear(project: nil) }
+                    let runner = SimulationRunner(historyStore: store)
+                    runner.spectrumPointCount = 5
+                    let state = makeState(direction: direction, broad: broad, reversed: reversed)
+                    await (try runner.run(document: CADDocument(state: state))).value
+
+                    let decibels = runner.s11Spectrum.map(\.decibels)
+                    XCTAssertEqual(decibels.count, 5, label)
+                    XCTAssertLessThan(try XCTUnwrap(decibels.max()), 0, "passive, \(label)")
+                    guard let expected = reference else { reference = decibels; continue }
+                    for (value, other) in zip(decibels, expected) {
+                        XCTAssertEqual(value, other, accuracy: 1e-6, label)
+                    }
+                }
+            }
+        }
+    }
+
+    /// H is stored half a cell either side of the plane E is read on, so it is
+    /// interpolated onto it by distance.
+    func testMagneticFieldIsInterpolatedOntoTheProbePlane() throws {
+        let shares = try plan(makeState()).probe.map(\.upperHShare)
+        XCTAssertFalse(shares.isEmpty)
+        XCTAssertTrue(shares.allSatisfy { $0 > 0 && $0 < 1 }, "an interior plane uses both sides")
+    }
+
     // MARK: - End to end
 
     /// The load-bearing test, in two halves.

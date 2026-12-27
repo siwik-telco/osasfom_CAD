@@ -299,6 +299,9 @@ sampled rather than assumed. The inspector shows the live cutoff frequency and
 warns when the swept band sits below it; a run whose whole band is below cutoff
 is refused with the number.
 
+Turning a guide in space does not change its return loss: the sign of the modal
+H follows from how the cross-section sits relative to the direction of travel.
+
 The region's depth along the propagation axis is the **de-embedding distance**:
 the source sits on the launch face and the probe on the far one, because
 measuring where you inject cannot separate the source's own backward wave from
@@ -370,7 +373,9 @@ recorded time series (clamped to the band actually excited).
 **Far field** — 3D radiation pattern overlaid on the model, plus principal-plane
 cuts. Quantities: directivity, realized gain (folding in loss and mismatch), or
 normalized. Derived figures include beamwidth, front-to-back ratio and
-efficiency.
+efficiency. Efficiency is radiated over accepted power as computed, not capped
+at 100%: for a lossless antenna it is the run's own accuracy check, and a value
+more than 5% over is flagged.
 
 **Surface fields** — E, H and surface current painted on the model's own
 metal, at frequencies chosen before the run. Linear or dB, with a scaling
@@ -604,8 +609,9 @@ Honest notes on where the numbers are solid and where they are not.
 **Reliable.** Mesh generation and snapping; the expression system; boolean
 geometry; point-in-solid, including imported meshes; resonant frequency and
 S11 shape for well-meshed models; mode geometry, cutoff and dispersion for
-waveguide ports; passivity (|S11| ≤ 0 dB is enforced by construction and
-tested).
+waveguide ports; passivity, tested against a sealed lossless box (|S11| = 0 dB)
+and a waveguide in every orientation. Port voltage and current are half a
+timestep apart in a leap-frog scheme and are transformed on their own clocks.
 
 **Known limitations.**
 

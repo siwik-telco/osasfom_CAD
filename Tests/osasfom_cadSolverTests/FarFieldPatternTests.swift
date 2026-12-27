@@ -107,10 +107,22 @@ final class FarFieldPatternTests: XCTestCase {
         XCTAssertFalse(p.supports(.realizedGain), "realized gain needs a port")
     }
 
-    func testEfficiencyCannotExceedUnity() {
-        // Numerical noise could otherwise report a >100% efficient antenna.
-        let p = pattern(acceptedPowerWatts: 1e-9) { _, _ in 1.0 }
-        XCTAssertEqual(try XCTUnwrap(p.radiationEfficiency), 1.0, accuracy: 1e-12)
+    /// More power out than in is impossible for a passive antenna, so it means
+    /// the run is inaccurate. Capping it at 100% used to show exactly those
+    /// runs as perfect ones.
+    func testEfficiencyAboveUnityIsReportedAndFlagged() throws {
+        let p = pattern(acceptedPowerWatts: 4 * .pi / 1.11, reflectionCoefficient: 0) { _, _ in 1.0 }
+
+        XCTAssertEqual(try XCTUnwrap(p.radiationEfficiency), 1.11, accuracy: 1e-6)
+        XCTAssertTrue(p.exceedsPowerBalance)
+        // Gain is 4πU / P_accepted; it must not depend on where P_rad landed.
+        XCTAssertEqual(try XCTUnwrap(p.peakGainDbi), 10 * log10(1.11), accuracy: 1e-6)
+    }
+
+    func testOrdinaryDiscretisationErrorIsNotFlagged() {
+        XCTAssertFalse(pattern(acceptedPowerWatts: 4 * .pi / 1.02) { _, _ in 1.0 }.exceedsPowerBalance)
+        XCTAssertFalse(pattern(acceptedPowerWatts: 4 * .pi / 0.6) { _, _ in 1.0 }.exceedsPowerBalance)
+        XCTAssertFalse(pattern { _, _ in 1.0 }.exceedsPowerBalance, "no port data, nothing to compare")
     }
 
     // MARK: - Cuts

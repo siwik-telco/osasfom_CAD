@@ -81,7 +81,25 @@ struct FarFieldPatternView: View {
 
     // MARK: - Summary
 
+    @ViewBuilder
     private func summary(_ pattern: FarFieldPattern) -> some View {
+        figures(pattern)
+
+        if pattern.exceedsPowerBalance, let efficiency = pattern.radiationEfficiency {
+            Label(
+                String(
+                    format: "The far field carries %.0f%% more power than the port delivered, which no passive antenna can do. The excess is numerical error, and gain reads at least %.1f dB high. More domain padding or a finer mesh reduces it.",
+                    (efficiency - 1) * 100,
+                    10 * log10(efficiency)
+                ),
+                systemImage: "exclamationmark.triangle"
+            )
+            .font(.caption)
+            .foregroundStyle(.orange)
+        }
+    }
+
+    private func figures(_ pattern: FarFieldPattern) -> some View {
         Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
             GridRow {
                 Text("Peak directivity").foregroundStyle(.secondary)

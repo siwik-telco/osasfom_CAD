@@ -201,6 +201,73 @@ final class RunHistoryTests: XCTestCase {
         XCTAssertEqual(delta.hertz, 0.05e9, accuracy: 1e3, "and 50 MHz higher")
     }
 
+    // MARK: - Run numbers
+
+    /// Numbering used to restart at 1 on every launch, so real history files
+    /// contain [1, 1] and [1, 2, 3, 1].
+    func testRepeatedRunNumbersInAnOldFileAreRepairedOnLoad() {
+        let store = RunHistoryStore(directory: directory)
+        store.save([1, 2, 3, 1].map { makeRun(id: $0) }, project: nil)
+        XCTAssertEqual(store.load(project: nil).map(\.id), [1, 2, 3, 4], "only the repeat moves")
+
+        store.save([1, 1, 2].map { makeRun(id: $0) }, project: nil)
+        XCTAssertEqual(store.load(project: nil).map(\.id), [1, 3, 2], "unrepeated numbers stay put")
+    }
+
+    func testRepairKeepsTheRunItselfIntact() throws {
+        let store = RunHistoryStore(directory: directory)
+        store.save(
+            [makeRun(id: 1, variables: ["x": 10]), makeRun(id: 1, variables: ["x": 9], dipDb: -31)],
+            project: nil
+        )
+        let second = try XCTUnwrap(store.load(project: nil).last)
+        XCTAssertEqual(second.id, 2)
+        XCTAssertEqual(second.variableSnapshot, ["x": 9])
+        XCTAssertEqual(second.deepestDip?.decibels, -31)
+    }
+
+    /// Labelling a set with a repeated number used to trap and take the app
+    /// down with it.
+    func testLabellingRepeatedRunNumbersDoesNotCrash() {
+        let labels = RunComparison.labels(for: [makeRun(id: 1), makeRun(id: 1)])
+        XCTAssertEqual(labels, [1: "#1"])
+    }
+
+    @MainActor
+    func testNumberingContinuesFromTheStoredHistory() {
+        let store = RunHistoryStore(directory: directory)
+        let a = URL(fileURLWithPath: "/tmp/a.osasfomcad")
+        let b = URL(fileURLWithPath: "/tmp/b.osasfomcad")
+        store.save((1...7).map { makeRun(id: $0) }, project: a)
+        store.save([makeRun(id: 1), makeRun(id: 2)], project: b)
+
+        // A fresh runner is what every launch starts with.
+        let runner = SimulationRunner(historyStore: store)
+        runner.loadHistory(for: b)
+        runner.appendToHistory(makeRun(id: 0))
+        runner.appendToHistory(makeRun(id: 0))
+        XCTAssertEqual(runner.history.map(\.id), [1, 2, 3, 4])
+        XCTAssertEqual(store.load(project: b).map(\.id), [1, 2, 3, 4], "and that is what is stored")
+
+        runner.loadHistory(for: a)
+        runner.appendToHistory(makeRun(id: 0))
+        XCTAssertEqual(runner.history.last?.id, 8, "each project counts its own runs")
+    }
+
+    @MainActor
+    func testDeletingARunRemovesOnlyThatOneAndItsNumberIsNotReused() {
+        let store = RunHistoryStore(directory: directory)
+        store.save([makeRun(id: 1), makeRun(id: 1), makeRun(id: 1)], project: nil)
+
+        let runner = SimulationRunner(historyStore: store)
+        runner.loadHistory(for: nil)
+        runner.deleteRun(id: 3)
+        XCTAssertEqual(runner.history.map(\.id), [1, 2])
+
+        runner.appendToHistory(makeRun(id: 0))
+        XCTAssertEqual(runner.history.map(\.id), [1, 2, 4])
+    }
+
     // MARK: - Runner integration
 
     /// Swapping the open project swaps the history with it.

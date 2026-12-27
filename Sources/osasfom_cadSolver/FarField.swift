@@ -165,11 +165,30 @@ public struct FarFieldPattern: Codable, Sendable {
     // MARK: - Derived figures
 
     /// Fraction of accepted power that leaves as radiation. Below 1 when the
-    /// model has lossy material (an FR-4 substrate, finite-conductivity
-    /// copper) — this is what separates gain from directivity.
+    /// model has lossy material, such as an FR-4 substrate — this is what
+    /// separates gain from directivity. Metals are lossless in this solver, so
+    /// copper does not lower it.
+    ///
+    /// Reported as computed, **not** capped at 1. The two powers are measured
+    /// independently, one on a surface around the antenna and one at the port,
+    /// so their ratio is the run's own check on itself. For a lossless antenna
+    /// anything other than 1 is numerical error, and capping it would show the
+    /// worst runs as perfect ones. See `exceedsPowerBalance`.
     public var radiationEfficiency: Double? {
         guard let accepted = acceptedPowerWatts, accepted > 0 else { return nil }
-        return min(radiatedPowerWatts / accepted, 1)
+        return radiatedPowerWatts / accepted
+    }
+
+    /// How far above 1 `radiationEfficiency` may land before it is worth
+    /// telling the user. A percent or two is normal discretisation error.
+    public static let powerBalanceTolerance = 0.05
+
+    /// True when more power was radiated than the port delivered, by more than
+    /// the tolerance. No passive antenna does that, so the run's gain and
+    /// efficiency are overstated by about the same factor.
+    public var exceedsPowerBalance: Bool {
+        guard let efficiency = radiationEfficiency else { return false }
+        return efficiency > 1 + Self.powerBalanceTolerance
     }
 
     /// Fraction of incident power not reflected at the port, 1 − |Γ|².

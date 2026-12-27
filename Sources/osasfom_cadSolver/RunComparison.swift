@@ -68,7 +68,12 @@ public enum RunComparison {
     /// against the same set of differing names.
     public static func labels(for runs: [RunRecord]) -> [Int: String] {
         let names = differingVariableNames(across: runs)
-        return Dictionary(uniqueKeysWithValues: runs.map { ($0.id, label(for: $0, differingIn: names)) })
+        // Numbers are unique in a loaded history, but a repeated one is worth
+        // a shared legend entry, not a crash.
+        return Dictionary(
+            runs.map { ($0.id, label(for: $0, differingIn: names)) },
+            uniquingKeysWith: { first, _ in first }
+        )
     }
 
     /// How a run's headline number moved against a baseline, for a "what did

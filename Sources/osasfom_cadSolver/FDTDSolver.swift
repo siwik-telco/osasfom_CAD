@@ -1009,10 +1009,11 @@ public final class Operator {
         }
         if area > 0 { eps = eps * FDTDConstants.EPS0 / area; kappa /= area } else { eps = 0; kappa = 0 }
 
-        // mu, sigma averaging along the n-direction (down / up neighbours)
+        // mu, sigma averaging along the n-direction. The H edge sits on line
+        // `pos`, so the two cells it joins are `pos - 1` and `pos` itself.
         var mueAcc = 0.0, sigmaAcc = 0.0, length = 0.0
         loc = [pos.0, pos.1, pos.2]
-        for dn in [-1, 1] {
+        for dn in [-1, 0] {
             loc = [pos.0, pos.1, pos.2]
             loc[n] += dn
             if let c = coordAt(loc) {
@@ -1095,7 +1096,9 @@ public final class Operator {
         eps = area > 0 ? eps * FDTDConstants.EPS0 / area : 0
         kappa = area > 0 ? kappa / area : 0
 
-        // mu, sigma along n
+        // mu, sigma along n. The H edge sits on line `pos` and joins the cell
+        // below it (`pos - 1`) to the cell above it, which is `pos` itself:
+        // cell `i` runs from line `i` to line `i + 1`.
         var mueAcc = 0.0, sigmaAcc = 0.0, length = 0.0
         var locN = [pos.0, pos.1, pos.2]
 
@@ -1114,7 +1117,6 @@ public final class Operator {
         coord = [coord0, coord1, coord2]
         coord[n] += delta * 0.25; coord[nP] += deltaP * 0.5; coord[nPP] += deltaPP * 0.5
         locN = [pos.0, pos.1, pos.2]
-        locN[n] += 1
         deltaNy = getNodeWidth(n, (locN[0], locN[1], locN[2]), dualMesh: true)
         let mu1 = material(n, (coord[0], coord[1], coord[2]), 2)
         if mu1 != 0 { mueAcc += deltaNy / mu1 }
